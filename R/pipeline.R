@@ -128,11 +128,23 @@ run_igs <- function(ranges, nits, seed, set_error, set_variance = NULL, set_trea
                          record_condition_number = TRUE)
 }
 
-diagnostics <- function(config, igs, dir, sets_ranges = FALSE) {
+diagnostics <- function(config, igs, dir, sets_ranges = FALSE, pages = NULL) {
   pl <- config$step1_igs$plots
   save_igs_diagnostics(igs, dir, p_threshold = config$step1_igs$narrow$p_threshold,
                        remove_bicc_outliers = isTRUE(pl$remove_bicc_outliers),
-                       remove_estimate_outliers = isTRUE(pl$remove_estimate_outliers), sets_ranges = sets_ranges)
+                       remove_estimate_outliers = isTRUE(pl$remove_estimate_outliers), sets_ranges = sets_ranges,
+                       pages = pages)
+}
+
+# One page per parameter: step 1's narrow IGS against its wide IGS, or step 2's IGS against step 1's
+# narrow IGS (nothing fixed)
+step_parameter_figures <- function(config, step, igs, previous) {
+  pl <- config$step1_igs$plots
+  labels <- if (step == 1) c("narrow IGS", "wide IGS") else c("step 2 IGS", "step 1 narrow IGS")
+  parameter_figures(igs, previous, p_threshold = config$step1_igs$narrow$p_threshold %||% 0.95,
+                    label = labels[1], previous_label = labels[2], previous_log10 = step == 1,
+                    remove_bicc_outliers = isTRUE(pl$remove_bicc_outliers),
+                    remove_estimate_outliers = isTRUE(pl$remove_estimate_outliers))
 }
 
 #' Step 1: two-phase initial guess sampling
@@ -177,7 +189,7 @@ run_step1 <- function(config, rerun = FALSE) {
   narrow <- run_igs(ranges_from_narrow(narrow_ranges, attr(ranges, "log10")), s1$narrow$nits, seed + 1,
                     set_error = starts, set_variance = s1$narrow$omega_initial)
   save_project_as(file.path(dir, "narrow.mlxtran"))
-  diagnostics(config, narrow, file.path(dir, "narrow"))
+  diagnostics(config, narrow, file.path(dir, "narrow"), pages = step_parameter_figures(config, 1, narrow, wide))
 
   identifiability <- identifiability_summary(narrow, p_threshold = s1$narrow$p_threshold)
   utils::write.csv(identifiability, file.path(dir, "identifiability_summary.csv"), row.names = FALSE)
@@ -343,7 +355,7 @@ run_step2 <- function(config, rerun = FALSE) {
   igs <- run_igs(ranges, config$step2_igs$nits, config$analysis$r_seed + 2, set_error = error_starts(spec, pp),
                  set_variance = config$step1_igs$narrow$omega_initial, fixed = spec$fixed)
   save_project_as(file.path(dir, "fixed.mlxtran"))
-  diagnostics(config, igs, file.path(dir, "diagnostics"))
+  diagnostics(config, igs, file.path(dir, "diagnostics"), pages = step_parameter_figures(config, 2, igs, step1$narrow))
   utils::write.csv(best_run_estimates(igs$tabestimates), file.path(dir, "best_estimates.csv"), row.names = FALSE)
   utils::write.csv(identifiability_summary(igs, p_threshold = config$step1_igs$narrow$p_threshold),
                    file.path(dir, "identifiability_summary.csv"), row.names = FALSE)

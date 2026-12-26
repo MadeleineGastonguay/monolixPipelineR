@@ -41,6 +41,8 @@ read_step_results <- function(dir, step) {
 #' Monolix needed) and writes them to one page, `igs_figures.html` in the
 #' step's folder. Step 1's page has the wide IGS, the narrow ranges chosen from
 #' it, the narrow IGS and any profile likelihoods; step 2's page has its IGS.
+#' The one-page-per-parameter plots ([parameter_plots()]) are only in the
+#' steps' `parameter_plots.pdf`.
 #' The pipeline writes the page at the end of step 1, after profile
 #' likelihoods and at the end of step 2; call this to remake it, e.g. for
 #' results made before the page existed. The separate PDFs are unchanged.

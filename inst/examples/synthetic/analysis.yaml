@@ -85,11 +85,20 @@ step3_model_building:
   initial_value_rounding: 1  # significant figures for _pop initial values
   omega_initial: 1
   scm_stop_rule_delta_bicc: 2  # for the automatic scm_delta2 candidate (criterion BIC only)
-  candidate_models: ~  # CHECKPOINT 2: e.g. {am1: {ta: [vac], NPs: [vac]}}, or {}; scm_best and scm_delta2 (SCM; scm_delta2 with BIC only) and cossac_best (COSSAC) are added automatically
+  candidate_models: ~  # CHECKPOINT 2 (after the search): covariate models of your own to fit and compare, or {} for none
+  # Define each model here, under a name of your choice; step4_model_comparison.compare then lists them by name. E.g.:
+  #   candidate_models:
+  #     model1:  # a name of your choice
+  #       ta: [vac]  # parameter (no _pop): the covariates acting on it
+  #       NPs: [vac, tlr7]
+  #     model2:
+  #       ta: [tlr7]  # parameters left out have no covariate effect
+  # scm_best and scm_delta2 (SCM; scm_delta2 with criterion BIC only) and cossac_best (COSSAC) are added
+  # automatically; don't use those names. Models with the same covariates are fitted only once.
 
 step4_model_comparison:
   nits: 10
-  compare: ~  # CHECKPOINT 2b (after step 3's single fits): all, or a list of candidates to compare
+  compare: ~  # CHECKPOINT 2b (after step 3's single fits): all, or a list of candidate names, e.g. [scm_best, model1]
   omega_initial: 1
   treatment_initial: 0
   fdr_method: fdr

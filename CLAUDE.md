@@ -66,7 +66,9 @@ structural model. README.md is the user guide.
   estimates, correlations between estimates) show only the best-supported runs (`top_runs()`, the
   `p_threshold` BICc weight); the others show every run, coloured by BICc. Each caption says which
   runs it shows and what its lines and marks mean. The identifiability summary's parameter
-  correlations also use the top runs.
+  correlations also use the top runs. The one-page-per-parameter plots (`parameter_plots()`,
+  `parameter_plots.pdf` for steps 1 and 2) show only the top runs, except the top-left panel (every
+  run of the previous IGS); each panel's title names its IGS.
 - Every plot the package draws uses `theme_report()` (`R/plots_theme.R`; build plots with
   `ggplot_report()`), groups coloured with Dark2. Monolix's own plots in the report keep theirs.
 - Plotting and summary functions never call lixoftConnectors (checked by

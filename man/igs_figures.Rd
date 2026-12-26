@@ -9,7 +9,8 @@ igs_figures(
   p_threshold = 0.95,
   remove_bicc_outliers = FALSE,
   remove_estimate_outliers = FALSE,
-  sets_ranges = FALSE
+  sets_ranges = FALSE,
+  log10_x = sets_ranges
 )
 }
 \arguments{
@@ -23,6 +24,11 @@ what was removed.}
 
 \item{sets_ranges}{\code{TRUE} for step 1's wide IGS, whose best-supported runs
 set the narrow ranges (said in the captions).}
+
+\item{log10_x}{Log10 x axis in the BICc vs estimates plot. By default only
+for the wide IGS, whose starting values span orders of magnitude; the
+narrow IGS and the IGS of later steps start from the narrow ranges and
+use a linear axis.}
 }
 \value{
 Named list; each figure has \code{title}, \code{file}, \code{width}, \code{height} and

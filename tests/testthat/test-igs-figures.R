@@ -32,6 +32,11 @@ test_that("consistency plots show only the top runs; the others show every run",
   bv <- figs$bicc_vs_estimates$draw()
   expect_equal(length(unique(bv$data$run)), 12)
   expect_match(ggplot2::get_labs(bv)$caption, "All 12 runs.*Dashed line")
+  # a log10 x axis for the wide IGS only; the narrow IGS (and later steps) use a linear one
+  x_trans <- function(p) { sc <- p$scales$get_scales("x"); if (is.null(sc)) "identity" else sc$trans$name }
+  expect_equal(x_trans(bv), "log-10")
+  expect_equal(x_trans(igs_figures(igs, 0.95)$bicc_vs_estimates$draw()), "identity")
+  expect_equal(x_trans(igs_figures(igs, 0.95, log10_x = TRUE)$bicc_vs_estimates$draw()), "log-10")
   conv <- figs$convergence_estimates$draw()
   expect_s3_class(conv, "patchwork")
   expect_match(conv$patches$annotation$caption, "Solid line: estimate of the best run")
@@ -68,7 +73,7 @@ test_that("the figures page has every figure of the wide and narrow IGS", {
   cfg <- list(analysis = list(name = "test", out_folder = root), step1_igs = list(narrow = list(p_threshold = 0.95)))
   page <- suppressWarnings(render_igs_figures(cfg, 1))
   html <- paste(readLines(page, warn = FALSE), collapse = "\n")
-  n_figs <- 2 * length(igs_figures(igs)) + 1
+  n_figs <- 2 * length(igs_figures(igs)) + 1   # the parameter pages are only in parameter_plots.pdf
   expect_equal(lengths(regmatches(html, gregexpr("<img role=\"img\" src=\"data:image/png", html, fixed = TRUE))), n_figs)
   expect_false(grepl("Could not draw", html))
   expect_match(html, "Wide IGS[\\s\\S]*Narrow ranges[\\s\\S]*Narrow IGS", perl = TRUE)
@@ -157,4 +162,41 @@ test_that("the step 4 page has the comparison tables, plots and a section per mo
     expect_true(grepl(x, html, fixed = TRUE), info = x)
   }
   expect_false(grepl("Could not draw", html))
+})
+
+test_that("parameter pages: one per estimated parameter, each panel titled with its IGS", {
+  igs <- fake_igs_full(12)
+  wide <- fake_igs_full(10)
+  # a fixed parameter (one value, no standard error) gets no page
+  igs$tabestimates$estimate[igs$tabestimates$parameter == "v_pop"] <- 20
+  igs$tabestimates$rse[igs$tabestimates$parameter == "v_pop"] <- NA
+  figs <- parameter_figures(igs, wide, label = "narrow IGS", previous_label = "wide IGS")
+  expect_equal(names(figs), c("k_pop", "omega_k", "omega_v", "a"))
+  p <- figs$k_pop$draw()
+  expect_s3_class(p, "patchwork")
+  grDevices::pdf(NULL)   # get_labs() builds the plot, which would open a device (Rplots.pdf)
+  withr::defer(grDevices::dev.off())
+  titles <- vapply(c(p$patches$plots, list(p)), function(x)
+    if (ggplot2::is_ggplot(x)) ggplot2::get_labs(x)$title %||% "" else "", character(1))
+  expect_true("Wide IGS: BICc vs estimate (all 10 runs)" %in% titles)
+  # every other panel shows only the top runs of this IGS
+  top <- top_runs(igs$tabestimates, 0.95)
+  skip_if(length(top) < 3 || length(top) == 12, "fixture needs between 3 and 11 top runs")
+  expect_true(paste0("Narrow IGS: BICc vs estimate (top ", length(top), " runs)") %in% titles)
+  expect_true(paste0("Narrow IGS: SAEM iterations (top ", length(top), " runs)") %in% titles)
+  expect_setequal(unique(p$patches$plots[[4]]$data$run), top)
+  expect_equal(length(unique(p$patches$plots[[1]]$data$run)), 10)   # the previous IGS: every run
+  expect_match(p$patches$annotation$caption, "Top left: BICc against\\s+the estimate in\\s+the wide IGS, every run")
+  # without an earlier IGS the top-left panel is left blank
+  blank <- parameter_plots(igs, "k_pop")
+  expect_s3_class(blank$patches$plots[[1]], "spacer")
+  expect_match(blank$patches$annotation$caption, "Top left: blank")
+  # save_igs_diagnostics writes them to one PDF, a page each
+  dir <- withr::local_tempdir()
+  res <- save_igs_diagnostics(fake_igs_full(12), dir, pages = figs)
+  expect_true(res$ok[res$output == "parameter_plots.pdf"])
+  expect_true(file.exists(file.path(dir, "parameter_plots.pdf")))
+  expect_false(file.exists(file.path(dir2 <- withr::local_tempdir(), "parameter_plots.pdf")))
+  save_igs_diagnostics(fake_igs_full(12), dir2)   # no pages, no PDF
+  expect_false(file.exists(file.path(dir2, "parameter_plots.pdf")))
 })

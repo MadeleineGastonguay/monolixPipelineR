@@ -2,46 +2,61 @@
 % Please edit documentation in R/plots_igs.R
 \name{parameter_plots}
 \alias{parameter_plots}
-\title{Combined diagnostic panel for one parameter}
+\title{One page of plots for one parameter}
 \usage{
 parameter_plots(
+  igs,
   parameter,
-  remove_bicc_outliers,
-  remove_estimate_outliers,
-  log10_tabestimates,
-  tabestimates,
-  tabiters,
-  phase,
-  initialvalues
+  previous = NULL,
+  p_threshold = 0.95,
+  label = "this IGS",
+  previous_label = "previous IGS",
+  previous_log10 = TRUE,
+  remove_bicc_outliers = FALSE,
+  remove_estimate_outliers = FALSE
 )
 }
 \arguments{
-\item{parameter}{The parameter to show.}
+\item{igs}{An IGS result (from \code{\link[=initial_guess_sampling]{initial_guess_sampling()}}): \code{tabestimates},
+\code{initialvalues}, \code{tabiters}, \code{phase}.}
 
-\item{remove_bicc_outliers}{Leave out runs whose BICc is an upper outlier
-(\code{\link[=outlier_detector]{outlier_detector()}}); the caption says so.}
+\item{parameter}{The parameter to show, e.g. \code{"param1_pop"}.}
 
-\item{remove_estimate_outliers}{Leave out estimates that are outliers for
-their parameter (\code{\link[=outlier_detector]{outlier_detector()}}); the caption says so.}
+\item{previous}{The IGS before this one, for the top-left panel, e.g. the
+wide IGS for the narrow one, or step 1's narrow IGS for step 2. \code{NULL}
+leaves the panel blank.}
 
-\item{log10_tabestimates}{Estimates of the wide IGS, for its BICc panel;
-\code{NULL} to leave it out.}
+\item{p_threshold}{Cumulative BICc weight defining the best-supported runs.}
 
-\item{tabestimates}{Estimates of the narrow IGS.}
+\item{label, previous_label}{Names of this IGS and the previous one, used in
+the legends and caption.}
 
-\item{tabiters}{SAEM iterations of every run (\code{tabiters} from
-\code{\link[=initial_guess_sampling]{initial_guess_sampling()}}): one column per parameter, plus \code{iteration}
-and \code{run}.}
+\item{previous_log10}{Log10 x axis in the top-left panel (for a wide IGS,
+whose estimates span orders of magnitude).}
 
-\item{phase}{Iteration at which each run switched from the exploratory to
-the smoothing phase (\code{phase} from \code{\link[=initial_guess_sampling]{initial_guess_sampling()}}).}
-
-\item{initialvalues}{Starting values of the same runs (\code{initialvalues} from
-\code{\link[=initial_guess_sampling]{initial_guess_sampling()}}): \code{parameter}, \code{run}, \code{initial_value}.}
+\item{remove_bicc_outliers, remove_estimate_outliers}{Passed to the plots
+that support them (\code{step1_igs.plots} in the config); the caption says
+what was removed.}
 }
 \value{
 A patchwork.
 }
 \description{
-Combined diagnostic panel for one parameter
+Six panels about one parameter of an IGS, so each parameter can be judged on
+its own page:
+\itemize{
+\item top left: BICc against the estimate in the previous IGS (\code{previous}, e.g.
+the wide IGS), with the range of this IGS's estimates shaded; left blank
+without \code{previous};
+\item top right: BICc against the estimate in this IGS;
+\item middle left: estimate against starting value, with the Pearson correlation;
+\item middle right: starting values and estimates, with their CVs;
+\item bottom left: SAEM trajectories;
+\item bottom right: estimate and RSE of each run.
+}
+}
+\details{
+The top-left panel shows every run of the previous IGS; the others show only
+this IGS's top runs (\code{\link[=top_runs]{top_runs()}}; every run if fewer than 3), as the page is
+about how consistent the well-supported estimates are. Doesn't need Monolix.
 }

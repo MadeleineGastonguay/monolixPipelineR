@@ -10,7 +10,8 @@ save_igs_diagnostics(
   p_threshold = 0.95,
   remove_bicc_outliers = FALSE,
   remove_estimate_outliers = FALSE,
-  sets_ranges = FALSE
+  sets_ranges = FALSE,
+  pages = NULL
 )
 }
 \arguments{
@@ -26,6 +27,9 @@ what was removed.}
 
 \item{sets_ranges}{\code{TRUE} for step 1's wide IGS, whose best-supported runs
 set the narrow ranges (said in the captions).}
+
+\item{pages}{Figures of \code{\link[=parameter_figures]{parameter_figures()}} to write to
+\code{parameter_plots.pdf}, one page each; \code{NULL} (the default) writes none.}
 }
 \value{
 Invisibly, a data frame with one row per output: \code{output}, \code{ok},

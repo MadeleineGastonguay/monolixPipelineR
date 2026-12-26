@@ -16,12 +16,16 @@
 #'   what was removed.
 #' @param sets_ranges `TRUE` for step 1's wide IGS, whose best-supported runs
 #'   set the narrow ranges (said in the captions).
+#' @param log10_x Log10 x axis in the BICc vs estimates plot. By default only
+#'   for the wide IGS, whose starting values span orders of magnitude; the
+#'   narrow IGS and the IGS of later steps start from the narrow ranges and
+#'   use a linear axis.
 #' @return Named list; each figure has `title`, `file`, `width`, `height` and
 #'   `draw` (a function returning the plot). Figures that need data the IGS
 #'   didn't record (SAEM iterations, individual fits) are left out.
 #' @export
 igs_figures <- function(igs, p_threshold = 0.95, remove_bicc_outliers = FALSE, remove_estimate_outliers = FALSE,
-                        sets_ranges = FALSE) {
+                        sets_ranges = FALSE, log10_x = sets_ranges) {
   te <- igs$tabestimates
   iv <- igs$initialvalues
   rb <- remove_bicc_outliers
@@ -44,7 +48,7 @@ igs_figures <- function(igs, p_threshold = 0.95, remove_bicc_outliers = FALSE, r
   figs <- list(
     bicc_vs_estimates = fig("BICc vs estimates", "BIC_vs_estimates_treatment_effects.pdf", 10, 7, function()
       plot_bicc_v_estimate(te, narrow = FALSE, remove_bicc_outliers = rb, remove_estimate_outliers = re,
-                           BICc_threshold = threshold, note = all_note)),
+                           log10_x = log10_x, BICc_threshold = threshold, note = all_note)),
     distributions_pop = fig("Initial values and estimates: population parameters", "iv_estimate_dist_pop.pdf", 10, 7, function()
       plot_distributions(iv, te, parameter_set = "pop", save = FALSE, remove_estimate_outliers = re,
                          remove_bicc_outliers = rb, note = all_note)),
@@ -83,11 +87,14 @@ igs_figures <- function(igs, p_threshold = 0.95, remove_bicc_outliers = FALSE, r
 #'
 #' @inheritParams igs_figures
 #' @param out_dir Folder to write to (created if needed).
+#' @param pages Figures of [parameter_figures()] to write to
+#'   `parameter_plots.pdf`, one page each; `NULL` (the default) writes none.
 #' @return Invisibly, a data frame with one row per output: `output`, `ok`,
 #'   `message`.
 #' @export
 save_igs_diagnostics <- function(igs, out_dir, p_threshold = 0.95,
-                                 remove_bicc_outliers = FALSE, remove_estimate_outliers = FALSE, sets_ranges = FALSE) {
+                                 remove_bicc_outliers = FALSE, remove_estimate_outliers = FALSE, sets_ranges = FALSE,
+                                 pages = NULL) {
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   te <- igs$tabestimates
   tables <- list(
@@ -100,6 +107,7 @@ save_igs_diagnostics <- function(igs, out_dir, p_threshold = 0.95,
   figs <- igs_figures(igs, p_threshold, remove_bicc_outliers, remove_estimate_outliers, sets_ranges)
   steps <- c(tables, lapply(figs, function(f) function() ggsave(file.path(out_dir, f$file), f$draw(),
                                                                  width = f$width, height = f$height)))
+  if (length(pages)) steps$parameter_plots.pdf <- function() save_pages(pages, file.path(out_dir, "parameter_plots.pdf"))
 
   res <- lapply(names(steps), function(nm) {
     msg <- tryCatch({
@@ -112,6 +120,15 @@ save_igs_diagnostics <- function(igs, out_dir, p_threshold = 0.95,
     data.frame(output = nm, ok = !nzchar(msg), message = msg, stringsAsFactors = FALSE)
   })
   invisible(do.call(rbind, res))
+}
+
+# Several figures in one PDF, one page each, at the largest of their sizes
+save_pages <- function(figs, file) {
+  grDevices::pdf(file, width = max(vapply(figs, `[[`, numeric(1), "width")),
+                 height = max(vapply(figs, `[[`, numeric(1), "height")))
+  on.exit(grDevices::dev.off())
+  for (f in figs) print(f$draw())
+  invisible(file)
 }
 
 #' Plots of the final model's step 4 runs

@@ -5,6 +5,9 @@
 # Monolix project, so plots can be made from saved results; error parameters found with
 # is_error_param() (a1, b2 ... as well as a, b, c); estimate_boxplots() names the CV row in
 # the subtitle (the label overlapped the first value) and angles the parameter names;
+# plot_bicc_v_estimate() thins its tick labels on a linear x axis (they overlapped between panels);
+# parameter_plots() takes IGS results and draws its panels from the top runs, each titled with the IGS it
+# comes from (the ported version saved stray PDFs and needed many separate tables);
 # plot_vs_rses() puts RSE = 100 in the >=100 group (it fell in none), leaves out estimates
 # without a standard error (with a caption), uses darker oranges and the usual parameter order.
 
@@ -111,6 +114,16 @@ plot_bicc_v_estimate <- function(tabestimates, out_folder = "", project_name = "
   # }else if(log10_x & exclude_treatment_effects){ 
   }else if(log10_x){ 
     estimates_vs_bicc <- estimates_vs_bicc + scale_x_log10()
+  }else{
+    # narrow ranges: long tick labels (e.g. 0.00475) crowd each other and run into the next
+    # panel, so use a few round breaks and none near a panel's edges
+    inner_breaks <- function(lim) {
+      b <- pretty(lim, 5)
+      b[b > lim[1] + 0.08 * diff(lim) & b < lim[2] - 0.08 * diff(lim)]
+    }
+    estimates_vs_bicc <- estimates_vs_bicc +
+      scale_x_continuous(breaks = inner_breaks, guide = guide_axis(check.overlap = TRUE)) +
+      theme(panel.spacing.x = grid::unit(1, "lines"))
   }
   
   
@@ -261,14 +274,17 @@ plot_iv_vs_estimates <- function(tabestimates, initialvalues, out_folder = "", p
     
     plot <- df %>% 
       filter(param == parameter) %>% 
-      ggplot_report(aes(initial_value, estimate, fill = bicc, shape = bicc == min(bicc))) + 
-      geom_point(size = 2, alpha = 0.75) + 
-      geom_point(data = . %>% filter(bicc == min(bicc)), size = 2) + 
+      # fill and shape only on the points, so the correlation label doesn't inherit them
+      ggplot_report(aes(initial_value, estimate)) + 
+      geom_point(aes(fill = bicc, shape = bicc == min(bicc)), size = 2, alpha = 0.75) + 
+      geom_point(data = . %>% filter(bicc == min(bicc)), aes(fill = bicc, shape = bicc == min(bicc)), size = 2) + 
       coord_obs_pred() +
       labs(color = "BICc", y = "Final Estimate", x = "Initial Value", shape = "Best fit", caption = caption) + 
       theme(plot.title = element_text(hjust = 0.5)) +
       scale_shape_manual(values = c(21, 24)) + 
-      scale_fill_viridis_c(direction = -1, , limits = color_limit) + 
+      scale_fill_viridis_c(direction = -1, , limits = color_limit)
+    # no correlation when every run started from the same value (e.g. random-effect SDs in a narrow IGS)
+    if (stats::sd(plot$data$initial_value) > 0) plot <- plot +
       ggpmisc::stat_correlation(method = "pearson",  label.x = 0, label.y = 1,
                                 use_label("R", "P", sep = "\n"),
                                 output.type = "text")
@@ -686,150 +702,139 @@ estimate_boxplots <- function(tabestimates, remove_bicc_outliers = F, remove_est
   return(plot)
 }
 
-#' Combined diagnostic panel for one parameter
-#' @inheritParams plot_SAEM
-#' @inheritParams plot_distributions
-#' @param parameter The parameter to show.
-#' @param log10_tabestimates Estimates of the wide IGS, for its BICc panel;
-#'   `NULL` to leave it out.
-#' @param tabestimates Estimates of the narrow IGS.
+#' One page of plots for one parameter
+#'
+#' Six panels about one parameter of an IGS, so each parameter can be judged on
+#' its own page:
+#' * top left: BICc against the estimate in the previous IGS (`previous`, e.g.
+#'   the wide IGS), with the range of this IGS's estimates shaded; left blank
+#'   without `previous`;
+#' * top right: BICc against the estimate in this IGS;
+#' * middle left: estimate against starting value, with the Pearson correlation;
+#' * middle right: starting values and estimates, with their CVs;
+#' * bottom left: SAEM trajectories;
+#' * bottom right: estimate and RSE of each run.
+#'
+#' The top-left panel shows every run of the previous IGS; the others show only
+#' this IGS's top runs ([top_runs()]; every run if fewer than 3), as the page is
+#' about how consistent the well-supported estimates are. Doesn't need Monolix.
+#'
+#' @param igs An IGS result (from [initial_guess_sampling()]): `tabestimates`,
+#'   `initialvalues`, `tabiters`, `phase`.
+#' @param parameter The parameter to show, e.g. `"param1_pop"`.
+#' @param previous The IGS before this one, for the top-left panel, e.g. the
+#'   wide IGS for the narrow one, or step 1's narrow IGS for step 2. `NULL`
+#'   leaves the panel blank.
+#' @param label,previous_label Names of this IGS and the previous one, used in
+#'   the legends and caption.
+#' @param previous_log10 Log10 x axis in the top-left panel (for a wide IGS,
+#'   whose estimates span orders of magnitude).
+#' @inheritParams igs_figures
 #' @return A patchwork.
 #' @export
-parameter_plots <- function(parameter, remove_bicc_outliers, remove_estimate_outliers,
-                            log10_tabestimates, tabestimates, tabiters,
-                            phase, initialvalues){
-  
-  
-  tabestimates <- filter_results(tabestimates, remove_estimate_outliers, remove_bicc_outliers)$tabestimates
-  tabestimates <- tabestimates %>% rename(param = parameter) %>% filter(param == parameter) %>% rename(parameter = param)
-  
-  if(!is.null(log10_tabestimates)){
-    log10_tabestimates <- filter_results(log10_tabestimates, remove_estimate_outliers, remove_bicc_outliers)$tabestimates
-    log10_tabestimates <- log10_tabestimates %>% rename(param = parameter) %>% filter(param == parameter) %>% rename(parameter = param)
+parameter_plots <- function(igs, parameter, previous = NULL, p_threshold = 0.95,
+                            label = "this IGS", previous_label = "previous IGS", previous_log10 = TRUE,
+                            remove_bicc_outliers = FALSE, remove_estimate_outliers = FALSE) {
+  # some panels are measured while built (layer_scales()), which would open a device (Rplots.pdf)
+  old_dev <- grDevices::dev.cur()
+  grDevices::pdf(NULL)
+  on.exit({ grDevices::dev.off(); if (old_dev > 1) grDevices::dev.set(old_dev) }, add = TRUE)
+  p <- parameter
+  rb <- remove_bicc_outliers
+  re <- remove_estimate_outliers
+  te <- igs$tabestimates
+  iv <- igs$initialvalues
+  top <- top_runs(te, p_threshold)
+  if (length(top) < 3) top <- unique(te$run)
+  te_top <- te[te$run %in% top, ]
+  iv_top <- iv[iv$run %in% top, ]
+  # each panel titled with the IGS it comes from and what it shows; one caption for the page
+  bare <- theme(plot.title = element_text(size = 10, face = "bold", hjust = 0), plot.subtitle = element_blank(),
+                plot.caption = element_blank(), strip.background = element_blank(), strip.text = element_blank())
+  cap1 <- function(x) paste0(toupper(substr(x, 1, 1)), substring(x, 2))
+  n_all <- length(unique(te$run))
+  title <- function(what, runs = length(top), igs_label = label, total = n_all) labs(title = paste0(cap1(igs_label), ": ", what, " (",
+    if (runs == total) paste("all", runs, "runs") else paste("top", runs, "runs"), ")"))
+  bicc_label <- function(x) paste0("BICc\n(", x, ")")
+
+  # every panel but the top-left one shows only this IGS's top runs
+  here <- plot_bicc_v_estimate(te_top, narrow = TRUE, parameter = p, log10_x = FALSE, remove_bicc_outliers = rb,
+                               remove_estimate_outliers = re, point_size = 2) + bare + labs(fill = bicc_label(label)) +
+    title("BICc vs estimate")
+  if (!is.null(previous)) {
+    shown <- filter_results(te_top, re, rb)$tabestimates
+    span <- range(shown$estimate[shown$parameter == p])
+    pte <- previous$tabestimates
+    prev <- suppressMessages(
+      plot_bicc_v_estimate(pte, narrow = FALSE, parameter = p, log10_x = previous_log10, remove_bicc_outliers = rb,
+                           remove_estimate_outliers = re,
+                           BICc_threshold = max(pte$bicc[pte$run %in% top_runs(pte, p_threshold)])) +
+        annotate("rect", xmin = span[1], xmax = span[2], ymin = -Inf, ymax = Inf, alpha = 0.3, fill = "grey60") +
+        scale_fill_viridis_c(direction = -1, option = "magma", name = bicc_label(previous_label))) + bare +
+      title("BICc vs estimate", length(unique(pte$run)), previous_label, length(unique(pte$run)))
+  } else {
+    prev <- plot_spacer()
   }
-  
-  SAEM_traj <- plot_SAEM(
-    tabiters, phase, tabestimates, 
-    # remove_bicc_outliers =  remove_bicc_outliers, 
-    # remove_estimate_outliers = remove_estimate_outliers,
-    parameter = parameter#, filter = -200
-  ) +
-    theme(plot.title = element_blank(),
-          plot.subtitle = element_blank(),
-          strip.background = element_blank(),
-          strip.text = element_blank())
-  
-  SAEM_convergence <- plot_estimates(
-    tabestimates,
-    # remove_bicc_outliers =  remove_bicc_outliers, 
-    # remove_estimate_outliers = remove_estimate_outliers,
-    parameter = parameter
-  ) +
-    theme(plot.title = element_blank(),
-          plot.subtitle = element_blank(),
-          strip.background = element_blank(),
-          strip.text = element_blank()) + 
-    labs(x = "Run")
-  
-  narrow_range <- tabestimates %>% rename(param = parameter) %>% filter(param == parameter) %>% 
-    pull(estimate) %>% range
-  
-  
-  if(!is.null(log10_tabestimates)){
-    wide_plot <- plot_bicc_v_estimate(
-      log10_tabestimates, narrow = FALSE, 
-      # remove_bicc_outliers =  remove_bicc_outliers, 
-      # remove_estimate_outliers = remove_estimate_outliers,
-      parameter = parameter
-    ) + 
-      scale_fill_viridis_c(direction = -1, option = "magma",
-                           name = "BICc wide\nparameter\nsearch")  +
-      theme(plot.title = element_blank(),
-            plot.subtitle = element_blank(),
-            strip.background = element_blank(),
-            strip.text = element_blank()) + 
-      annotate("rect", xmin = narrow_range[1], xmax = narrow_range[2], 
-               ymin = -Inf, ymax = Inf,
-               alpha = 0.3, fill = "lightgray")
-  }
-  
-  
-  narrow_plot <- plot_bicc_v_estimate(
-    tabestimates,  narrow = TRUE, 
-    # remove_bicc_outliers =  remove_bicc_outliers, 
-    # remove_estimate_outliers = remove_estimate_outliers,
-    log10_x = F,  parameter = parameter
-  ) + 
-    labs(fill = "BICc narrow\nparameter\nsearch") +
-    theme(plot.title = element_blank(),
-          plot.subtitle = element_blank(),
-          strip.background = element_blank(),
-          strip.text = element_blank())
-  
-  iv_vs_final <- plot_iv_vs_estimates(
-    tabestimates, initialvalues, 
-    # remove_bicc_outliers =  remove_bicc_outliers, 
-    # remove_estimate_outliers = remove_estimate_outliers,
-    parameter = parameter
-  ) +
-    labs(fill = "BICc narrow\nparameter\nsearch") +
-    theme(plot.title = element_blank(),
-          plot.subtitle = element_blank(),
-          strip.background = element_blank(),
-          strip.text = element_blank())
-  
-  # Get coefficients of variation
-  cv <- merge(
-    tabestimates, 
-    initialvalues
-  )  %>% 
-    group_by(parameter) %>% summarise(`Final Estimate` = sd(estimate)/mean(estimate),
-                                      `Initial Value` = sd(initial_value)/mean(initial_value)) %>% 
-    pivot_longer(!parameter)
-  
-  distributions <- plot_distributions(
-    initialvalues, tabestimates, 
-    # remove_estimate_outliers = remove_estimate_outliers, 
-    # remove_bicc_outliers =  remove_bicc_outliers, 
-    parameter = parameter
-  ) +
-    labs(fill = "BICc narrow\nparameter\nsearch", 
-         x = "Set") +
-    theme(plot.title = element_blank(),
-          plot.subtitle = element_blank(),
-          strip.background = element_blank(),
-          strip.text = element_blank()) + 
-    geom_text(data = cv, aes(label = round(value, 2)*100, y = Inf), vjust = 1) + 
-    annotate(geom = "text", label = "CV (%):", y = Inf, x = -Inf, vjust = 1, hjust = 0) + 
-    scale_y_continuous(expand = expansion(mult = c(0, .1)))
-  
-  cv <- calc_CV(
-    tabestimates, initialvalues, 
-    # remove_estimate_outliers = remove_estimate_outliers, 
-    # remove_bicc_outliers =  remove_bicc_outliers,
-    parameter = parameter
-  )
-  
-  caption <- ""
-  if(remove_bicc_outliers) caption <- paste0(caption, "Runs with BICc outliers removed\n")
-  if(remove_estimate_outliers) caption <- paste0(caption, "Estimate outliers removed")
-  
-  if(!is.null(log10_tabestimates)){
-    final_plot <- wide_plot +  iv_vs_final +  SAEM_traj + narrow_plot + distributions + SAEM_convergence +
-      plot_layout(nrow = 3, byrow = F, guides = "collect", widths = c(1, 1.1)) &
-      plot_annotation(title = parameter, theme = theme(plot.title = element_text(hjust = 0.5)),
-                      caption = caption) &
-      labs(caption = "") 
-  }else{
-    final_plot <- plot_spacer() + iv_vs_final +  SAEM_traj + narrow_plot + distributions + SAEM_convergence +
-      plot_layout(nrow = 3, byrow = F, guides = "collect", widths = c(1, 1.1)) &
-      plot_annotation(title = parameter, theme = theme(plot.title = element_text(hjust = 0.5)),
-                      caption = caption) &
-      labs(caption = "") 
-  }
-  
-  return(final_plot)
-  
+  iv_est <- suppressWarnings(plot_iv_vs_estimates(te_top, iv_top, parameter = p, remove_estimate_outliers = re,
+                                                  remove_bicc_outliers = rb)) + bare + labs(fill = bicc_label(label)) +
+    title("estimate vs starting value")
+  cv <- merge(te_top[te_top$parameter == p, c("run", "estimate")], iv_top[iv_top$parameter == p, c("run", "initial_value")])
+  cv_pct <- function(x) if (stats::sd(x) == 0) "0" else as.character(round(100 * stats::sd(x) / abs(mean(x))))
+  cv <- data.frame(name = factor(c("Initial Value", "Final Estimate"), levels = c("Initial Value", "Final Estimate")),
+                   label = c(cv_pct(cv$initial_value), cv_pct(cv$estimate)))
+  dist <- plot_distributions(iv_top, te_top, parameter = p, save = FALSE, remove_estimate_outliers = re,
+                             remove_bicc_outliers = rb) + bare +
+    geom_text(data = cv, aes(x = name, y = Inf, label = label), vjust = 1, inherit.aes = FALSE) +
+    annotate("text", x = -Inf, y = Inf, label = "CV (%):", vjust = 1, hjust = 0) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.12))) + labs(fill = bicc_label(label)) +
+    title("starting values and estimates")
+  saem <- if (!is.null(igs$tabiters) && p %in% names(igs$tabiters))
+    plot_SAEM(igs$tabiters, igs$phase, te_top, parameter = p, remove_bicc_outliers = rb) + bare +
+      labs(color = bicc_label(label)) + title("SAEM iterations") else plot_spacer()
+  conv <- plot_estimates(te_top, parameter = p, remove_bicc_outliers = rb) + bare +
+    labs(x = "Run", color = bicc_label(label)) + title("estimate \u00b1 RSE per run")
+
+  runs <- if (length(top) == n_all) paste0("every run (all ", n_all, ")") else
+    paste0("the top ", length(top), " of ", n_all, " runs (lowest BICc, making up ", signif(100 * p_threshold, 3),
+           "% of the BICc weight)")
+  caption <- paste(
+    paste0("All panels but the top-left one show ", runs, " of the ", label, "."),
+    if (!is.null(previous)) paste0("Top left: BICc against the estimate in the ", previous_label,
+                                   ", every run; shaded: the range of the estimates to its right; dashed line: BICc at or below which its top runs fall.")
+    else paste0("Top left: blank (no earlier IGS shown)."),
+    paste0("Top right: the same for the ", label, "; triangle: best run."),
+    "Middle left: estimate against starting value (Pearson R).",
+    "Middle right: starting values and estimates; numbers: CV (%).",
+    "Bottom left: SAEM iterations, shifted so that 0 (dashed line) is the start of the smoothing phase; solid line: best run's estimate.",
+    "Bottom right: estimate of each run, with bars of \u00b1 RSE; solid line: best run; dashed line: median.",
+    "Colour: BICc.",
+    filter_results(te_top, re, rb)$caption)
+  prev + iv_est + saem + here + dist + conv +
+    plot_layout(nrow = 3, byrow = FALSE, guides = "collect", widths = c(1, 1.1)) +
+    plot_annotation(title = p, caption = paste(strwrap(caption, 150), collapse = "\n"),
+                    theme = theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+                                  plot.caption = element_text(hjust = 0)))
+}
+
+#' One page per parameter of an IGS
+#'
+#' The pages of [parameter_plots()] for every estimated parameter (fixed ones
+#' are left out), in the usual parameter order, as figures like those of
+#' [igs_figures()]: `title`, `width`, `height` and `draw()`. Used by
+#' [save_igs_diagnostics()] (`parameter_plots.pdf`, one page each).
+#'
+#' @inheritParams parameter_plots
+#' @return A named list, one figure per parameter.
+#' @export
+parameter_figures <- function(igs, previous = NULL, p_threshold = 0.95, label = "this IGS",
+                              previous_label = "previous IGS", previous_log10 = TRUE,
+                              remove_bicc_outliers = FALSE, remove_estimate_outliers = FALSE) {
+  info <- parameter_info(igs$tabestimates)
+  params <- info$name[info$method != "FIXED"]
+  lapply(stats::setNames(params, params), function(p)
+    list(title = p, width = 10, height = 11, draw = function()
+      parameter_plots(igs, p, previous, p_threshold, label, previous_label, previous_log10,
+                      remove_bicc_outliers, remove_estimate_outliers)))
 }
 
 #' Plot RSEs against BICc or another column

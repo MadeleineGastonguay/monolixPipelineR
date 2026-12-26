@@ -118,6 +118,13 @@ The search adds its own candidates: `scm_best` (SCM's best model), `scm_delta2`
 criterion BIC only) and `cossac_best`. Candidates with the same covariate model
 are fitted once.
 
+Your own candidates are defined once, at checkpoint 2, in
+`step3_model_building.candidate_models`: each under a name of your choice, with
+each parameter (no `_pop`) and the covariates acting on it (see the example
+below). Step 3 fits every candidate once. At checkpoint 2b,
+`step4_model_comparison.compare` only lists the names to compare, e.g.
+`[scm_best, model1]`, or `all`.
+
 ## Example analysis.yaml
 
 A model with three parameters (`param1`, `param2`, `param3`, with `param2`
@@ -185,11 +192,15 @@ step3_model_building:
   parameters: [param1, param2]  # parameters to search; all (the default) for every parameter
   relationships: {include: {param1: [cov1]}}   # in every model; `exclude` for none
   candidate_models:             # CHECKPOINT 2: models of your own, besides scm_best
-    model1: {param1: [cov1], param2: [cov2]}
+    model1:                     # a name of your choice
+      param1: [cov1]            # parameter (no _pop): the covariates acting on it
+      param2: [cov1, cov2]
+    model2:
+      param1: [cov2]            # parameters left out have no covariate effect
 
 step4_model_comparison:
   nits: 50
-  compare: all                  # CHECKPOINT 2b: all, or a list of candidates
+  compare: [scm_best, model1]   # CHECKPOINT 2b: all, or a list of candidate names
   final_model: scm_best         # CHECKPOINT 3
   final_rationale: "lowest BICc in 46 of 50 paired runs"
 
@@ -254,9 +265,11 @@ Everything goes under `analysis.out_folder`. Each step’s HTML page is the plac
 results/example/
   step1_igs/              wide.mlxtran, narrow.mlxtran, igs_figures.html,
                           identifiability_summary.csv, narrow_ranges.csv,
-                          wide/ and narrow/ (figures as PDFs, estimates.csv),
+                          wide/ and narrow/ (figures as PDFs, estimates.csv;
+                          narrow/parameter_plots.pdf: one page per parameter),
                           profile_likelihood/
-  step2_igs/              igs_figures.html, identifiability_summary.csv, diagnostics/
+  step2_igs/              igs_figures.html, identifiability_summary.csv,
+                          diagnostics/ (with parameter_plots.pdf)
   step3_model_building/   model_building.html
     search/               <method>_tested_models.csv, <method>_model_building.pdf, <method>/
     candidates/           <candidate>.mlxtran, single_fits.csv
@@ -288,17 +301,94 @@ with the same settings should give the same results.
 ## Working with saved results
 
 The plotting and summary functions don't need Monolix, so saved results can be
-explored on any machine:
+explored, and figures redrawn or changed, on any machine with the package.
+
+### Loading a step's results
+
+Each step saves its results as `results.rds` in its folder:
+
+| Step | File (`paths <- pipeline_paths(config)`) | Contents |
+|------|------|----------|
+| 1 | `paths$step1/results.rds` | `wide` and `narrow` (one IGS each), `sampling_ranges`, `narrow_ranges`, `identifiability` |
+| 2 | `paths$step2/results.rds` | one IGS |
+| 3 | `paths$step3_search/results.rds` | one search result per method (`SCM`, `COSSAC`) |
+| 3 | `paths$step3_candidates/results.rds` | `candidates`, `single_fits`, `initial_values`, `searches` |
+| 4 | `paths$step4/results.rds` | `igs` (one IGS per compared model), `comparison` |
+
+An IGS is a list of tables, one row per run (and per parameter or iteration):
+`tabestimates` (estimates, RSEs, BICc), `initialvalues`, `tabiters`
+(SAEM iterations), `shrinkage`, `indivParams`, `indivFit`, `condition_number`.
 
 ``` r
 config <- read_analysis_config("analysis.yaml")
-step1 <- readRDS(file.path(pipeline_paths(config)$step1, "results.rds"))
+paths <- pipeline_paths(config)
+step1 <- readRDS(file.path(paths$step1, "results.rds"))
 identifiability_summary(step1$narrow)
-render_igs_figures(config, 1)       # remake step 1's figures page
+read_history(config)
+```
+
+### Remaking the results pages
+
+``` r
+render_igs_figures(config, 1)       # step 1's page (render_igs_figures(config, 2) for step 2)
 render_model_building_page(config)  # step 3's page
 render_comparison_page(config)      # step 4's page
-plot_estimates(step1$narrow$tabestimates)
-read_history(config)
+```
+
+Each rewrites the step's whole HTML page from the saved results.
+
+### Redrawing and changing a figure
+
+`igs_figures()` gives every figure of an IGS, by name: `bicc_vs_estimates`,
+`distributions_pop`, `distributions_omega`, `estimates_vs_initial_values`,
+`cor_initial_values`, `saem_trajectories`, `convergence_estimates`,
+`estimate_boxplots`, `coefficient_of_variation`, `paired_estimates`,
+`estimate_correlations`, `rses_vs_bicc`, `individual_fits`. Each one's
+`draw()` returns the plot (a ggplot, or a patchwork or ggmatrix of
+several), which you can change with the usual `+` and save:
+
+``` r
+library(ggplot2)
+figs <- igs_figures(step1$narrow, p_threshold = 0.95)
+p <- figs$bicc_vs_estimates$draw() +
+  labs(title = "Narrow IGS") +
+  coord_cartesian(ylim = c(NA, 1000))
+ggsave("bicc_vs_estimates.pdf", p, width = figs$bicc_vs_estimates$width,
+       height = figs$bicc_vs_estimates$height)
+```
+
+`parameter_figures()` gives one page per estimated parameter, as in
+`parameter_plots.pdf`: BICc against the estimate in the previous IGS (every run,
+with this IGS's range shaded), then this IGS's BICc against the estimate,
+estimate against starting value, starting values and estimates, SAEM
+iterations and estimate ± RSE per run (its top runs only):
+
+``` r
+pages <- parameter_figures(step1$narrow, previous = step1$wide,
+                           label = "narrow IGS", previous_label = "wide IGS")
+pages$param1_pop$draw()
+```
+
+`igs_figures()` uses a log10 x axis in the BICc vs estimates plot for step 1's
+wide IGS only; pass `log10_x = TRUE` or `FALSE` to choose.
+For settings the figure list doesn't expose, call the plotting function itself
+(its help page lists its arguments), for example:
+
+``` r
+plot_bicc_v_estimate(step1$narrow$tabestimates, log10_x = FALSE, remove_bicc_outliers = TRUE)
+plot_estimates(step1$narrow$tabestimates, parameter = "param1_pop")
+```
+
+The other steps work the same way:
+
+``` r
+step3 <- readRDS(file.path(paths$step3_search, "results.rds"))
+plot_model_building(step3$SCM)$plot                  # BICc of every tested model
+
+step4 <- readRDS(file.path(paths$step4, "results.rds"))
+cmp_figs <- comparison_figures(step4$comparison)     # model_comparison, condition_numbers,
+cmp_figs$model_comparison$draw()                     # bicc_vs_estimates, treatment_pvalues
+igs_figures(step4$igs[["model1"]])$convergence_estimates$draw()  # one compared model
 ```
 
 ## References

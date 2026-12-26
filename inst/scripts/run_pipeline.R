@@ -91,7 +91,15 @@ step3 <- run_step3(config, rerun = RERUN_SEARCH)
 
 # CHECKPOINT 2 ####
 #   step3_model_building.candidate_models: models of your own to compare with the search's
-#   best (scm_best, scm_delta2, cossac_best), e.g. {model1: {param1: [cov1]}}; {} for none
+#   best (scm_best, scm_delta2, cossac_best); {} for none. Each has a name, then each
+#   parameter (no _pop) with the covariates acting on it:
+#     candidate_models:
+#       model1:
+#         param1: [cov1]
+#         param2: [cov1, cov2]
+#       model2:
+#         param1: [cov2]
+#   Step 4 then refers to them by name (checkpoint 2b).
 
 # Step 3b: fit each candidate once ####
 # One fit per candidate model, from step 2's best run. The fits are added to
@@ -140,3 +148,17 @@ final <- run_final_model(config, rerun = RERUN_FINAL)
 # One entry per finished step: what changed from the version it replaced, its decisions and
 # its main result (also in paths$root/history.yaml).
 read_history(config)
+
+
+# Redraw or change figures from saved results (no Monolix needed) ####
+# Each step saves results.rds in its folder; see "Working with saved results" in the README
+# for what each holds. igs_figures() gives every figure of an IGS by name; draw() returns
+# the plot, which you can change with + and save with ggplot2::ggsave().
+step1 <- readRDS(file.path(paths$step1, "results.rds"))
+figs <- igs_figures(step1$narrow, p_threshold = config$step1_igs$narrow$p_threshold)
+names(figs)
+p <- figs$bicc_vs_estimates$draw() + ggplot2::labs(title = "Narrow IGS")
+p
+# ggplot2::ggsave(file.path(paths$step1, "my_bicc_vs_estimates.pdf"), p,
+#                 width = figs$bicc_vs_estimates$width, height = figs$bicc_vs_estimates$height)
+# render_igs_figures(config, 1)   # remake a step's whole HTML page
