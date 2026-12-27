@@ -107,8 +107,10 @@ step3 <- run_step3(config, rerun = RERUN_SEARCH)
 # Results in paths$step3_candidates:
 #   single_fits.csv               BICc, condition number and Wald-test note per candidate
 #   <candidate>.mlxtran           the fitted projects
+#   <candidate>/report.html       each fit's HTML report
+# After changing only candidate_models, only the new or changed candidates are fitted.
 config <- read_analysis_config(CONFIG)
-RERUN_CANDIDATES <- FALSE   # e.g. after changing candidate_models
+RERUN_CANDIDATES <- FALSE   # TRUE refits every candidate
 step3 <- run_step3(config, rerun_candidates = RERUN_CANDIDATES)
 step3$single_fits
 

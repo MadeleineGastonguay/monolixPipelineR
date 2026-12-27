@@ -272,7 +272,7 @@ results/example/
                           diagnostics/ (with parameter_plots.pdf)
   step3_model_building/   model_building.html
     search/               <method>_tested_models.csv, <method>_model_building.pdf, <method>/
-    candidates/           <candidate>.mlxtran, single_fits.csv
+    candidates/           <candidate>.mlxtran, <candidate>/report.html, single_fits.csv
   step4_model_comparison/ comparison.html, summary.csv, pairwise.csv, model_comparison.pdf,
                           bicc_vs_estimates.pdf, condition_numbers.pdf
   final_model/            final_model.mlxtran, final_model/report.html, decision.yaml
@@ -290,6 +290,14 @@ setting it depends on, the step stops and lists the change, for example
 `decisions.fixed.param3_pop: 1 -> 2`. To refit it, set that step's `RERUN` flag
 in the driver script. This replaces the step's results, and later steps then
 need rerunning too.
+
+One exception: if `step3_model_building.candidate_models` is the only setting
+that changed since step 3's candidate fits, step 3 fits only the new or changed
+candidates. Fits are matched by covariate model, whatever the order of the
+parameters and covariates: a fit whose covariates are unchanged is kept, under
+its new name if you renamed it, and the fits of removed candidates are deleted.
+(A fit is refitted instead if its old name now belongs to a different model.)
+`RERUN_CANDIDATES` refits them all.
 
 `history.yaml` keeps one entry for every version of every step: when it ran,
 what changed from the version it replaced, the decisions it used and its main

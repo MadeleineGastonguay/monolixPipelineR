@@ -60,7 +60,8 @@ structural model. README.md is the user guide.
 ## Conventions
 - Settings live in `analysis.yaml` (see `config_defaults()`, `draft_config()`). `~` = not
   decided yet; `{}` = none. Run logs (`run_log.yaml`) are written by the pipeline, never edited.
-  Rerunning a step deletes its old results; `<out_folder>/history.yaml` (`R/history.R`,
+  Rerunning a step deletes its old results (exception: when only `candidate_models` changed, step 3
+  keeps the candidate fits whose covariate model is unchanged; `kept_candidate_fits()`); `<out_folder>/history.yaml` (`R/history.R`,
   `read_history()`) keeps one entry per finished step: what changed, the decisions, the main result.
 - IGS plots about the consistency of the estimates (convergence, normalized boxplots, CV, paired
   estimates, correlations between estimates) show only the best-supported runs (`top_runs()`, the

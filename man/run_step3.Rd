@@ -11,8 +11,8 @@ run_step3(config, rerun = FALSE, rerun_candidates = rerun)
 
 \item{rerun}{Refit the covariate search (and so the candidates too).}
 
-\item{rerun_candidates}{Refit only the candidates, keeping the search, e.g.
-after changing \code{candidate_models}.}
+\item{rerun_candidates}{Refit every candidate, keeping the search (not
+needed after changing only \code{candidate_models}).}
 }
 \value{
 List with \code{searches} (model-building results per method),
@@ -29,4 +29,15 @@ tested model; then checkpoint 2 (\code{candidate_models}); then builds and fits
 once each candidate from \code{\link[=resolve_candidates]{resolve_candidates()}}. \code{scm_best} and
 \code{cossac_best} aren't fitted again: they're copied from the search's final
 model, which was already fitted with the analysis scenario.
+}
+\details{
+When \code{candidate_models} is the only setting that changed since the
+candidates were fitted, only the new or changed models are fitted: a fit
+whose covariate model is unchanged is kept (renamed if its name changed),
+and the fits of removed models are deleted. Any other change needs
+\code{rerun_candidates = TRUE}, which refits them all.
+
+Each candidate's fit gets an HTML report (\code{\link[=generate_report]{generate_report()}}),
+\verb{<candidate>/report.html} in the candidates folder; kept fits keep theirs
+(those without one get it).
 }

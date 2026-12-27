@@ -118,3 +118,11 @@ test_that("scm_delta2 is a BICc stop rule, so it isn't added with criterion LRT"
     "  fixed: ~" = "  fixed: {}", "  criterion: BIC" = "  criterion: LRT", "  candidate_models: ~" = "  candidate_models: {scm_delta2: {ta: [vac]}}")))
   expect_match(problems(bad, 3), "scm_delta2 are reserved")
 })
+
+test_that("covariate models match whatever the order of parameters and covariates", {
+  a <- list(NPs = c("vac", "ab"), betas = "ab", ta = character(0))
+  b <- list(betas = list("ab"), NPs = c("ab", "vac"))
+  expect_equal(covariate_model_key(a), covariate_model_key(b))
+  expect_false(covariate_model_key(a) == covariate_model_key(list(betas = "ab", NPs = "ab")))
+  expect_equal(covariate_model_key(list()), "(none)")
+})

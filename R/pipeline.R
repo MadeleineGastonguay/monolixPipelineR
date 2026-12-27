@@ -384,10 +384,20 @@ setup_from_best <- function(config, treatment_effects, initial_values, file) {
 #' `cossac_best` aren't fitted again: they're copied from the search's final
 #' model, which was already fitted with the analysis scenario.
 #'
+#' When `candidate_models` is the only setting that changed since the
+#' candidates were fitted, only the new or changed models are fitted: a fit
+#' whose covariate model is unchanged is kept (renamed if its name changed),
+#' and the fits of removed models are deleted. Any other change needs
+#' `rerun_candidates = TRUE`, which refits them all.
+#'
+#' Each candidate's fit gets an HTML report ([generate_report()]),
+#' `<candidate>/report.html` in the candidates folder; kept fits keep theirs
+#' (those without one get it).
+#'
 #' @inheritParams run_step1
 #' @param rerun Refit the covariate search (and so the candidates too).
-#' @param rerun_candidates Refit only the candidates, keeping the search, e.g.
-#'   after changing `candidate_models`.
+#' @param rerun_candidates Refit every candidate, keeping the search (not
+#'   needed after changing only `candidate_models`).
 #' @return List with `searches` (model-building results per method),
 #'   `candidates` (covariate models), `initial_values` and `single_fits`
 #'   (each candidate's single fit: BICc, condition number of the correlation
@@ -436,8 +446,16 @@ run_step3 <- function(config, rerun = FALSE, rerun_candidates = rerun) {
   }
   validate_config(config, 3)
   cdir <- paths$step3_candidates
-  if (use_cached(config, 3, cdir, isTRUE(rerun) || isTRUE(rerun_candidates))) return(readRDS(file.path(cdir, "results.rds")))
+  force <- isTRUE(rerun) || isTRUE(rerun_candidates)
+  previous <- if (force) NULL else previous_candidate_fits(config, cdir)
+  if (is.null(previous) && use_cached(config, 3, cdir, force)) return(readRDS(file.path(cdir, "results.rds")))
   candidates <- resolve_candidates(config, searches)
+  keep <- if (is.null(previous)) list() else kept_candidate_fits(candidates, previous, cdir)
+  if (!is.null(previous)) {
+    note_replaced(cdir, attr(previous, "changes"))   # for history.yaml
+    message("Step 3: only candidate_models changed; keeping ", length(keep), " of the ", length(candidates),
+            " candidate fits, fitting ", length(candidates) - length(keep))
+  }
   writeLines(as_yaml_text(list(candidates = unclass(candidates)[names(candidates)],
                                duplicates = attr(candidates, "duplicates"))),
              file.path(cdir, "candidates.yaml"))
@@ -445,6 +463,21 @@ run_step3 <- function(config, rerun = FALSE, rerun_candidates = rerun) {
   for (nm in names(candidates)) {
     cov_model <- format_covariate_model(candidates[[nm]])
     file <- file.path(cdir, paste0(nm, ".mlxtran"))
+    k <- keep[[nm]]
+    if (!is.null(k)) {
+      if (k$from != nm) {   # same covariate model under a new name: save the fitted project under it
+        lixoftConnectors::loadProject(normalizePath(file.path(cdir, paste0(k$from, ".mlxtran"))))
+        save_project_as(file)
+        unlink(file.path(cdir, nm, "report.html"))   # its title has the old name
+      }
+      message("Step 3: candidate ", nm, " (", cov_model, ") kept from the previous fit",
+              if (k$from != nm) paste0(" of ", k$from))
+      row <- k$row
+      row$model <- nm
+      row$covariate_model <- cov_model
+      single[[nm]] <- row
+      next
+    }
     # a search's best model was already fitted with the analysis scenario (covariate_model_building()):
     # copy it instead of fitting it again
     src <- search_final_model(paths$step3_search, nm)
@@ -473,8 +506,17 @@ run_step3 <- function(config, rerun = FALSE, rerun_candidates = rerun) {
                  wald_note = "", source = "fit failed")
     })
   }
+  if (!is.null(previous)) {   # the fits of models no longer in candidate_models
+    for (old in setdiff(names(previous$candidates), names(candidates))) {
+      unlink(c(file.path(cdir, paste0(old, ".mlxtran")), file.path(cdir, old)), recursive = TRUE)
+    }
+  }
   single_fits <- single_fit_table(do.call(rbind, single))
   utils::write.csv(single_fits, file.path(cdir, "single_fits.csv"), row.names = FALSE)
+  # an HTML report per candidate fit (kept fits keep theirs)
+  for (nm in single_fits$model[!is.na(single_fits$bicc)]) {
+    candidate_report(config, nm, single_fits$covariate_model[single_fits$model == nm], file.path(cdir, paste0(nm, ".mlxtran")))
+  }
   out <- save_step(list(searches = searches, candidates = candidates, initial_values = iv, single_fits = single_fits),
                    config, 3, cdir)
   figures_page(config, 3)   # adds the candidate fits, for checkpoint 2b
@@ -492,6 +534,52 @@ single_fit_row <- function(model, covariate_model, source) {
                    error = function(e) paste("Wald tests not read:", conditionMessage(e)))
   data.frame(model = model, covariate_model = covariate_model, bicc = bicc, condition_number = cn,
              wald_note = note, source = source)
+}
+
+# The HTML report of one candidate's fit, <candidate>/report.html, unless it's already there.
+# Monolix's chart data are computed first (the report's plots use them). A failed report
+# doesn't stop the step.
+candidate_report <- function(config, nm, cov_model, file) {
+  out <- file.path(sub("\\.mlxtran$", "", file), "report.html")
+  if (file.exists(out)) return(invisible(out))
+  message("Step 3: report for candidate ", nm)
+  tryCatch({
+    lixoftConnectors::loadProject(normalizePath(file))
+    lixoftConnectors::computeChartsData()
+    save_project_as(file)
+    generate_report(file, config = config, title = paste0(config$analysis$name, ": candidate ", nm, " (", cov_model, ")"))
+  }, error = function(e) message("Could not write the report for candidate ", nm, ": ", conditionMessage(e)))
+  invisible(out)
+}
+
+# Step 3's saved candidate fits, when the only settings that changed since are in
+# candidate_models (so the other fits are still valid); else NULL. "changes" attribute: what changed.
+previous_candidate_fits <- function(config, dir) {
+  changes <- run_log_changes(config, 3, dir)
+  if (!length(changes) || !file.exists(file.path(dir, "results.rds"))) return(NULL)
+  keys <- sub(": .*", "", changes)
+  if (!all(keys == "step3_model_building.candidate_models" | startsWith(keys, "step3_model_building.candidate_models."))) {
+    return(NULL)
+  }
+  old <- readRDS(file.path(dir, "results.rds"))
+  structure(list(candidates = old$candidates, single_fits = old$single_fits), changes = changes)
+}
+
+# The previous fits to keep, by new candidate name: list(from = old name, row = its single_fits row).
+# Matched by covariate model. A fit is kept under a new name only if its old name is no longer a
+# candidate, so no project is overwritten before it's copied; failed fits are fitted again.
+kept_candidate_fits <- function(candidates, previous, dir) {
+  old_keys <- vapply(previous$candidates, covariate_model_key, character(1))
+  sf <- previous$single_fits
+  out <- list()
+  for (nm in names(candidates)) {
+    from <- names(old_keys)[match(covariate_model_key(candidates[[nm]]), old_keys)]
+    if (!length(from) || is.na(from) || (from != nm && from %in% names(candidates))) next
+    row <- sf[sf$model == from, setdiff(names(sf), "delta_bicc"), drop = FALSE]
+    if (nrow(row) != 1 || is.na(row$bicc) || !file.exists(file.path(dir, paste0(from, ".mlxtran")))) next
+    out[[nm]] <- list(from = from, row = row)
+  }
+  out
 }
 
 # Step 3's single fits, best BICc first, with the difference from the best

@@ -201,7 +201,16 @@ candidate_items <- function(res, cdir) {
       "One fit per candidate. delta_bicc: BICc minus the lowest; condition_number: of the correlation matrix of the",
       "estimates (large means poorly determined); wald_note: covariate effects with Wald p >= 0.05; source: copied",
       "from the search's chosen model, or fitted from step 2's best run.")),
-    page_table("Estimates (RSE %) of each candidate's single fit", candidate_estimates(cdir, names(res$candidates))))
+    page_table("Estimates (RSE %) of each candidate's single fit", candidate_estimates(cdir, names(res$candidates))),
+    candidate_report_links(cdir, res$single_fits$model))
+}
+
+# Links to the candidates' reports (<candidate>/report.html), relative to the step 3 page
+candidate_report_links <- function(cdir, models) {
+  have <- models[file.exists(file.path(cdir, models, "report.html"))]
+  if (!length(have)) return(NULL)
+  page_text(paste0("**Reports of the single fits:** ",
+                   paste0("[", have, "](", basename(cdir), "/", have, "/report.html)", collapse = ", ")))
 }
 
 # Estimate (RSE %) per parameter and candidate, from each candidate's populationParameters.txt

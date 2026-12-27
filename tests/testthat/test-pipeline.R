@@ -59,6 +59,9 @@ test_that("the pipeline stops at each checkpoint and continues once the decision
   loads <- vapply(calls_of(env, "load"), function(x) x$x, "")
   expect_true(any(endsWith(loads, file.path("search", "scm", "final_model.mlxtran"))))
   expect_true(file.exists(file.path(root, "step3_model_building", "candidates", "scm_best.mlxtran")))
+  # a report per candidate fit
+  expect_true(all(file.exists(file.path(root, "step3_model_building", "candidates", c("scm_best", "am1", "am2"), "report.html"))))
+  expect_length(calls_of(env, "report"), 3)
   expect_length(calls_of(env, "igs"), 2)  # step 4 hasn't started
 
   # compare leaves am2 out: only scm_best and am1 are fitted in step 4
@@ -81,7 +84,7 @@ test_that("the pipeline stops at each checkpoint and continues once the decision
   out <- quietly(run_pipeline(path))
   expect_null(attr(out, "checkpoint"))
   expect_true(file.exists(file.path(root, "final_model", "final_model.mlxtran")))
-  expect_length(calls_of(env, "report"), 1)
+  expect_length(calls_of(env, "report"), 4)   # the candidates' and the final model's
   expect_length(calls_of(env, "igs"), 4)  # nothing refitted along the way
   fplots <- file.path(root, "final_model", c("paired_SAEM_population_estimates.pdf", "normalized_estimate_boxplots.pdf",
                                                     "rses_vs_bicc.pdf"))
@@ -91,7 +94,7 @@ test_that("the pipeline stops at each checkpoint and continues once the decision
   file.remove(fplots)
   out <- quietly(run_pipeline(path))
   expect_true(all(file.exists(fplots)))
-  expect_length(calls_of(env, "report"), 1)
+  expect_length(calls_of(env, "report"), 4)
   expect_length(calls_of(env, "igs"), 4)
 })
 
@@ -345,12 +348,57 @@ test_that("step 3's candidates can be refitted without redoing the search", {
   expect_length(calls_of(env, "search"), 1)
   set_yaml(path, list("  candidate_models: {}" = "  candidate_models: {model1: {NPs: [tlr7]}}"))
   cfg <- read_analysis_config(path)
-  expect_error(quietly(run_step3(cfg)), "candidate_models")
-  out <- quietly(run_step3(cfg, rerun_candidates = TRUE))
+  n <- length(calls_of(env, "setup"))
+  out <- quietly(run_step3(cfg))   # only model1 is new
+  expect_equal(length(calls_of(env, "setup")) - n, 1)
+  expect_true("model1" %in% out$single_fits$model)
+  out <- quietly(run_step3(cfg, rerun_candidates = TRUE))   # every candidate again
+  expect_equal(length(calls_of(env, "setup")) - n, 2)
   expect_length(calls_of(env, "search"), 1)   # the search was loaded, not rerun
   # a results page after the search, after each candidate fit, and none when loading
-  expect_equal(vapply(calls_of(env, "figures_page"), `[[`, numeric(1), "x"), c(1, 3, 3, 3))
-  expect_true("model1" %in% out$single_fits$model)
+  expect_equal(vapply(calls_of(env, "figures_page"), `[[`, numeric(1), "x"), c(1, 3, 3, 3, 3))
+})
+
+test_that("changing only candidate_models fits only the new or changed candidates", {
+  skip_if_not(monolix_available())
+  env <- new.env(); local_fake_monolix(env)
+  path <- small_config(list("  fixed: ~" = "  fixed: {}",
+                            "  candidate_models: ~" = "  candidate_models: {am1: {NPs: [tlr7]}, am2: {m: [tlr7]}, am3: {p: [vac]}}"))
+  quietly(run_pipeline(path))   # through step 3's single fits, then checkpoint 2b
+  cdir <- pipeline_paths(read_analysis_config(path))$step3_candidates
+  fits <- function() length(calls_of(env, "setup"))
+  n0 <- fits()
+  dir.create(file.path(cdir, "am3"), showWarnings = FALSE)
+  writeLines("old output", file.path(cdir, "am3", "summary.txt"))
+
+  # am1 kept as it is, am2 renamed (same covariates), am3 removed, am4 new; parameter order doesn't matter
+  set_yaml(path, list("  candidate_models: {am1: {NPs: [tlr7]}, am2: {m: [tlr7]}, am3: {p: [vac]}}" =
+                        "  candidate_models: {am1: {NPs: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}"))
+  out <- quietly(run_step3(read_analysis_config(path)))
+  expect_equal(fits() - n0, 1)   # only am4
+  expect_setequal(out$single_fits$model, c("scm_best", "am1", "m_tlr7", "am4"))
+  expect_setequal(names(out$candidates), c("scm_best", "am1", "m_tlr7", "am4"))
+  expect_true(all(file.exists(file.path(cdir, paste0(c("scm_best", "am1", "m_tlr7", "am4"), ".mlxtran")))))
+  expect_false(any(file.exists(file.path(cdir, c("am2.mlxtran", "am3.mlxtran", "am3")))))
+  expect_equal(out$single_fits$covariate_model[out$single_fits$model == "m_tlr7"], "m: tlr7")
+  expect_equal(read.csv(file.path(cdir, "single_fits.csv"))$model, out$single_fits$model)
+  # new reports for the new and renamed fits only
+  reported <- sub("\\.mlxtran$", "", basename(vapply(calls_of(env, "report"), `[[`, "", "x")))
+  expect_equal(sort(tail(reported, 2)), c("am4", "m_tlr7"))
+  expect_true(all(file.exists(file.path(cdir, c("scm_best", "am1", "m_tlr7", "am4"), "report.html"))))
+  # the new run log matches, so the next run loads everything
+  n1 <- fits()
+  quietly(run_step3(read_analysis_config(path)))
+  expect_equal(fits(), n1)
+  # history: what changed
+  h <- read_history(read_analysis_config(path))
+  expect_match(paste(unlist(tail(h, 1)[[1]]$replaced$changed), collapse = " "), "candidate_models")
+
+  # swapping two names: both refitted, since each one's old project is the other's target
+  set_yaml(path, list("  candidate_models: {am1: {NPs: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}" =
+                        "  candidate_models: {am1: {NPs: [tlr7]}, am4: {m: [tlr7]}, m_tlr7: {m: [tlr7], NPs: [tlr7]}}"))
+  quietly(run_step3(read_analysis_config(path)))
+  expect_equal(fits() - n1, 2)
 })
 
 test_that("profile starting values keep one row per parameter when some have no estimate", {

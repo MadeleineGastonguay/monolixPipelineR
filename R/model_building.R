@@ -154,6 +154,14 @@ scm_delta2_backward_note <- function(mb, delta_bicc = 2) {
          if (nrow(rm) == 1) "it" else "them", " to candidate_models, e.g. scm_delta2_reduced: ", yaml_model)
 }
 
+# One text key per covariate model, whatever the order of parameters and covariates
+covariate_model_key <- function(m) {
+  m <- lapply(m, unlist)
+  m <- m[lengths(m) > 0]
+  if (!length(m)) return("(none)")
+  format_covariate_model(lapply(m[order(names(m))], sort))
+}
+
 # "param1: cov1; param2: cov1, cov2", or "(none)"
 format_covariate_model <- function(cm) {
   if (!length(cm)) return("(none)")
@@ -201,13 +209,7 @@ resolve_candidates <- function(config, searches = list()) {
   hand <- lapply(config$step3_model_building$candidate_models %||% list(), function(m) lapply(m, unlist))
   all <- c(auto, hand)
 
-  # one key per covariate model, independent of order
-  key <- vapply(all, function(m) {
-    m <- m[lengths(m) > 0]
-    if (!length(m)) return("(none)")
-    m <- lapply(m[order(names(m))], sort)
-    format_covariate_model(m)
-  }, character(1))
+  key <- vapply(all, covariate_model_key, character(1))
   first <- match(key, key)
   dup <- which(first != seq_along(key))
   duplicates <- data.frame(dropped = names(all)[dup], same_as = names(all)[first[dup]], stringsAsFactors = FALSE)
