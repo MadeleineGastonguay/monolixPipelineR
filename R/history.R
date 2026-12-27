@@ -5,8 +5,8 @@
 
 # Changes between the run log in `dir` and the current config, as "key: old -> new" lines
 # (character(0) if nothing differs, NULL if there's no run log)
-run_log_changes <- function(config, step, dir, before_checkpoint = FALSE) {
-  path <- file.path(dir, "run_log.yaml")
+run_log_changes <- function(config, step, dir, before_checkpoint = FALSE, file = "run_log.yaml") {
+  path <- file.path(dir, file)
   if (!file.exists(path)) return(NULL)
   log <- yaml::read_yaml(path, handlers = yaml_handlers())
   then <- c(flatten_settings(log$settings), flatten_settings(list(files = log$files)))

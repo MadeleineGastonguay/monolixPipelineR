@@ -299,6 +299,11 @@ its new name if you renamed it, and the fits of removed candidates are deleted.
 (A fit is refitted instead if its old name now belongs to a different model.)
 `RERUN_CANDIDATES` refits them all.
 
+An interrupted step 4 resumes. It records its settings when it starts and saves
+each model's runs as soon as they finish, so running it again with the same
+settings keeps the finished models and fits the rest from the same initial
+values. If a setting changed in between, it stops; `RERUN_STEP4` starts over.
+
 `history.yaml` keeps one entry for every version of every step: when it ran,
 what changed from the version it replaced, the decisions it used and its main
 result (best BICc, best model). `read_history(config)` reads it.

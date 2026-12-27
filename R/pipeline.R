@@ -613,6 +613,12 @@ search_final_model <- function(search_dir, candidate) {
 #' compares them with [compare_models()]. Checkpoint 3 (`final_model`)
 #' follows.
 #'
+#' An interrupted step 4 resumes: the settings are recorded when it starts
+#' (`run_log_in_progress.yaml`) and each model's runs are saved as soon as
+#' they finish (`<model>_igs.rds`). Run again with the same settings, it keeps
+#' the finished models and fits the others from the same initial values. With
+#' different settings it stops; `rerun = TRUE` starts over.
+#'
 #' @inheritParams run_step1
 #' @return List with `igs` (per candidate), `comparison` and `initial_values`.
 #' @export
@@ -629,9 +635,17 @@ run_step4 <- function(config, rerun = FALSE) {
   }
   validate_config(config, 4, decisions_needed = FALSE)
   dir <- pipeline_paths(config)$step4
-  if (use_cached(config, 4, dir, rerun)) return(readRDS(file.path(dir, "results.rds")))
   s4 <- config$step4_model_comparison
   models <- step4_models(config, step3$candidates)
+  partial <- if (isTRUE(rerun)) NULL else interrupted_step4(config, dir, models)
+  if (is.null(partial)) {
+    if (use_cached(config, 4, dir, rerun)) return(readRDS(file.path(dir, "results.rds")))
+    write_run_log(config, 4, dir, file = STEP4_PARTIAL_LOG)   # lets an interrupted run resume
+  } else {
+    message("Step 4: resuming an interrupted run with the same settings; already fitted: ",
+            if (length(partial$igs)) paste(names(partial$igs), collapse = ", ") else "none",
+            "; fitting: ", paste(setdiff(models, names(partial$igs)), collapse = ", "))
+  }
 
   # every candidate's parameters, so one draw covers them all
   pp <- list()
@@ -642,13 +656,21 @@ run_step4 <- function(config, rerun = FALSE) {
   all_params <- unique(unlist(pp))
   spec <- model_spec(config)
   ranges <- ranges_from_narrow(step1$narrow_ranges, attr(step1$sampling_ranges, "log10"))
-  iv <- sample_initial_values(ranges, all_params, n = s4$nits, fixed = spec$fixed,
-                              set_error = error_starts(spec, all_params), set_variance = s4$omega_initial,
-                              set_treatment = s4$treatment_initial, seed = config$analysis$r_seed + 4)
-  utils::write.csv(iv, file.path(dir, "initial_values.csv"), row.names = FALSE)
+  iv <- partial$initial_values
+  if (is.null(iv)) {
+    iv <- sample_initial_values(ranges, all_params, n = s4$nits, fixed = spec$fixed,
+                                set_error = error_starts(spec, all_params), set_variance = s4$omega_initial,
+                                set_treatment = s4$treatment_initial, seed = config$analysis$r_seed + 4)
+    saveRDS(iv, file.path(dir, "initial_values.rds"))   # exact values, for resuming
+    utils::write.csv(iv, file.path(dir, "initial_values.csv"), row.names = FALSE)
+  }
 
   igs <- list()
   for (nm in models) {
+    if (!is.null(partial$igs[[nm]])) {
+      igs[[nm]] <- partial$igs[[nm]]
+      next
+    }
     message("Step 4: fitting ", nm, " from the shared initial values (", s4$nits, " runs)")
     lixoftConnectors::loadProject(normalizePath(file.path(cdir, paste0(nm, ".mlxtran"))))
     file <- file.path(dir, paste0(nm, ".mlxtran"))
@@ -665,8 +687,33 @@ run_step4 <- function(config, rerun = FALSE) {
   }
   save_comparison_plots(comparison, dir)
   out <- save_step(list(igs = igs, comparison = comparison, initial_values = iv), config, 4, dir)
+  unlink(file.path(dir, STEP4_PARTIAL_LOG))
   figures_page(config, 4)
   out
+}
+
+STEP4_PARTIAL_LOG <- "run_log_in_progress.yaml"
+
+# What an interrupted step 4 left in `dir`, if it was started with the current settings:
+# list(initial_values, igs = the finished models' runs). NULL if there's nothing to resume
+# (a finished step 4, or none started). Stops if the interrupted run used other settings.
+interrupted_step4 <- function(config, dir, models) {
+  if (file.exists(file.path(dir, "run_log.yaml"))) return(NULL)
+  changes <- run_log_changes(config, 4, dir, file = STEP4_PARTIAL_LOG)
+  if (is.null(changes)) return(NULL)
+  if (length(changes)) {
+    stop(dir, " has an interrupted step 4 run made with different settings:\n", paste0("  - ", changes, collapse = "\n"),
+         "\nSet RERUN for step 4 to TRUE to start over, or restore the old settings to resume it.", call. = FALSE)
+  }
+  ivf <- file.path(dir, "initial_values.rds")
+  igs <- list()
+  # the initial values are saved before any model is fitted; without them, nothing is kept
+  if (!file.exists(ivf)) return(list(initial_values = NULL, igs = igs))
+  for (nm in models) {
+    f <- file.path(dir, paste0(nm, "_igs.rds"))
+    if (file.exists(f)) igs[[nm]] <- readRDS(f)
+  }
+  list(initial_values = readRDS(ivf), igs = igs)
 }
 
 #' The final model and its report

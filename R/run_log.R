@@ -55,10 +55,11 @@ step_settings <- function(config, step, before_checkpoint = FALSE) {
 #' @param step 1 to 4.
 #' @param dir Folder of the step's results.
 #' @param extra Optional named list of anything else to record.
+#' @param file File name of the log in `dir`.
 #' @inheritParams step_settings
 #' @return Path to the log, invisibly.
 #' @export
-write_run_log <- function(config, step, dir, extra = list(), before_checkpoint = FALSE) {
+write_run_log <- function(config, step, dir, extra = list(), before_checkpoint = FALSE, file = "run_log.yaml") {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   log <- list(
     step = step,
@@ -77,7 +78,7 @@ write_run_log <- function(config, step, dir, extra = list(), before_checkpoint =
     extra = extra,
     session_info = utils::capture.output(utils::sessionInfo())
   )
-  path <- file.path(dir, "run_log.yaml")
+  path <- file.path(dir, file)
   writeLines(as_yaml_text(log), path)
   invisible(path)
 }

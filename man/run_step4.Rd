@@ -24,3 +24,10 @@ parameters fixed), fits every compared candidate from the same values, and
 compares them with \code{\link[=compare_models]{compare_models()}}. Checkpoint 3 (\code{final_model})
 follows.
 }
+\details{
+An interrupted step 4 resumes: the settings are recorded when it starts
+(\code{run_log_in_progress.yaml}) and each model's runs are saved as soon as
+they finish (\verb{<model>_igs.rds}). Run again with the same settings, it keeps
+the finished models and fits the others from the same initial values. With
+different settings it stops; \code{rerun = TRUE} starts over.
+}

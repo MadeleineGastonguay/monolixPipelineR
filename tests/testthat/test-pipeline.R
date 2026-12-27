@@ -425,3 +425,41 @@ test_that("profile starting values keep one row per parameter when some have no 
   expect_equal(iv$name, info$name)
   expect_equal(iv$initialValue, c(50, 1, 0.3, 1))  # estimate, omega at 1, error parameters at their usual starts
 })
+
+test_that("an interrupted step 4 resumes from the models it finished", {
+  skip_if_not(monolix_available())
+  env <- new.env(); local_fake_monolix(env)
+  path <- small_config(list("  fixed: ~" = "  fixed: {}", "  compare: ~" = "  compare: all",
+                            "  candidate_models: ~" = "  candidate_models: {am1: {NPs: [tlr7]}, am2: {m: [tlr7]}}"))
+  quietly(run_step3(read_analysis_config(path)))
+  n0 <- length(calls_of(env, "igs"))
+  env$fail_at <- n0 + 2   # step 4 stops while fitting its second model
+  expect_error(quietly(run_step4(read_analysis_config(path))), "interrupted")
+  dir <- pipeline_paths(read_analysis_config(path))$step4
+  expect_true(file.exists(file.path(dir, "run_log_in_progress.yaml")))
+  expect_false(file.exists(file.path(dir, "run_log.yaml")))
+  iv <- readRDS(file.path(dir, "initial_values.rds"))
+
+  # another setting changed meanwhile: stop rather than mix runs
+  set_yaml(path, list("  nits: 3" = "  nits: 4"))
+  expect_error(quietly(run_step4(read_analysis_config(path))), "interrupted step 4 run made with different settings")
+  set_yaml(path, list("  nits: 4" = "  nits: 3"))
+
+  # same settings: the first model is kept, the other two are fitted from the same initial values
+  msgs <- character()
+  out <- withCallingHandlers(suppressWarnings(run_step4(read_analysis_config(path))),
+                             message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
+  step4_igs <- calls_of(env, "igs")[-seq_len(n0 + 1)]
+  expect_length(step4_igs, 2)
+  expect_true(any(grepl("resuming an interrupted run", msgs)))
+  expect_setequal(names(out$igs), c("scm_best", "am1", "am2"))
+  expect_equal(out$initial_values, iv)
+  for (x in step4_igs) expect_equal(x$x$predefined, iv[iv$parameter %in% x$x$params, ], ignore_attr = TRUE)
+  expect_setequal(out$comparison$summary$model, c("scm_best", "am1", "am2"))
+  expect_true(file.exists(file.path(dir, "run_log.yaml")))
+  expect_false(file.exists(file.path(dir, "run_log_in_progress.yaml")))
+  # finished: loaded next time, nothing refitted
+  n1 <- length(calls_of(env, "igs"))
+  quietly(run_step4(read_analysis_config(path)))
+  expect_length(calls_of(env, "igs"), n1)
+})

@@ -18,6 +18,11 @@ local_fake_monolix <- function(env, .local_envir = parent.frame()) {
                        set_error = NULL, record_shrinkage = FALSE, fixed = NULL, predefined_initialvalues = NULL,
                        record_pvals = FALSE, record_indiv_params = FALSE, record_condition_number = FALSE,
                        record_table = FALSE, seed = NULL) {
+    # env$fail_at = n: the n-th IGS call fails, like an interrupted run
+    if (!is.null(env$fail_at) && length(calls_of(env, "igs")) + 1 == env$fail_at) {
+      env$fail_at <- NULL
+      stop("interrupted")
+    }
     log_call("igs", list(ranges = initialValue_ranges, nits = nits, fixed = fixed, set_variance = set_variance,
                          predefined = predefined_initialvalues, seed = seed, params = params_now()))
     pp <- params_now()

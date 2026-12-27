@@ -127,7 +127,8 @@ step3$single_fits
 #   summary.csv, pairwise.csv     how often each model fits best, BICc differences
 #   model_comparison.pdf, bicc_vs_estimates.pdf, condition_numbers.pdf
 config <- read_analysis_config(CONFIG)
-RERUN_STEP4 <- FALSE
+# If it's interrupted, run this again with the same settings: it keeps the models it finished.
+RERUN_STEP4 <- FALSE   # TRUE starts over
 step4 <- run_step4(config, rerun = RERUN_STEP4)
 step4$comparison$summary
 
