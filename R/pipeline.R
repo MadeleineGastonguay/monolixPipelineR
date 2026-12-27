@@ -478,6 +478,8 @@ run_step3 <- function(config, rerun = FALSE, rerun_candidates = rerun) {
       single[[nm]] <- row
       next
     }
+    # fitted (or copied) again: a report left from an earlier model of this name is out of date
+    unlink(file.path(cdir, nm, "report.html"))
     # a search's best model was already fitted with the analysis scenario (covariate_model_building()):
     # copy it instead of fitting it again
     src <- search_final_model(paths$step3_search, nm)

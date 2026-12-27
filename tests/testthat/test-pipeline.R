@@ -394,6 +394,21 @@ test_that("changing only candidate_models fits only the new or changed candidate
   h <- read_history(read_analysis_config(path))
   expect_match(paste(unlist(tail(h, 1)[[1]]$replaced$changed), collapse = " "), "candidate_models")
 
+  # same name, different model: refitted, with a new report (not the old model's)
+  writeLines("am1's old report", file.path(cdir, "am1", "report.html"))
+  set_yaml(path, list("  candidate_models: {am1: {NPs: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}" =
+                        "  candidate_models: {am1: {p: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}"))
+  n_rep <- length(calls_of(env, "report"))
+  quietly(run_step3(read_analysis_config(path)))
+  expect_equal(fits() - n1, 1)
+  expect_equal(length(calls_of(env, "report")) - n_rep, 1)
+  expect_equal(readLines(file.path(cdir, "am1", "report.html")), "fake report")
+  n1 <- fits()
+  set_yaml(path, list("  candidate_models: {am1: {p: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}" =
+                        "  candidate_models: {am1: {NPs: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}"))
+  quietly(run_step3(read_analysis_config(path)))
+  n1 <- fits()
+
   # swapping two names: both refitted, since each one's old project is the other's target
   set_yaml(path, list("  candidate_models: {am1: {NPs: [tlr7]}, m_tlr7: {m: [tlr7]}, am4: {m: [tlr7], NPs: [tlr7]}}" =
                         "  candidate_models: {am1: {NPs: [tlr7]}, am4: {m: [tlr7]}, m_tlr7: {m: [tlr7], NPs: [tlr7]}}"))
