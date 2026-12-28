@@ -4,13 +4,14 @@
 \alias{plot_bicc_vs_estimate_models}
 \title{BICc against each estimate, all candidate models overlaid}
 \usage{
-plot_bicc_vs_estimate_models(cmp, log10_x = TRUE, max_delta_bicc = NULL)
+plot_bicc_vs_estimate_models(cmp, log10_x = FALSE, max_delta_bicc = NULL)
 }
 \arguments{
 \item{cmp}{Output of \code{\link[=compare_models]{compare_models()}}.}
 
 \item{log10_x}{Log10 x axis for parameters whose estimates are all positive
-(never for treatment effects, which can be negative).}
+(never for treatment effects, which can be negative). Linear by default,
+like the narrow IGS's BICc vs estimate plot.}
 
 \item{max_delta_bicc}{Leave out runs more than this above their model's
 best (e.g. failed fits that squash the axis); \code{NULL} keeps all.}

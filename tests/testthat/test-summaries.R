@@ -67,6 +67,24 @@ test_that("compare_models counts wins, ties within delta and pairwise difference
   expect_equal(nrow(cmp$omegas), 3)
 })
 
+test_that("compare_models counts inestimable standard errors in the Wald summary instead of returning NA", {
+  igs <- list(
+    m1 = fake_candidate(c(100, 100, 100, 100), "beta_k_sex_1", p = c(0.001, NA, 0.2, 0.0001)),
+    m2 = fake_candidate(c(101, 99, 105, 103), "beta_k_sex_1", p = c(NA, NA, NA, NA))
+  )
+  cmp <- compare_models(igs, fdr_method = "none")
+  ws <- cmp$wald_summary
+  expect_equal(ws$n_runs, c(4, 4))
+  expect_equal(ws$n_inestimable_se, c(1, 4))
+  expect_equal(ws$share_p05[ws$model == "m1"], 2 / 3)            # over the 3 runs with a standard error
+  expect_equal(ws$median_p_adjusted[ws$model == "m1"], 0.001)
+  expect_true(is.na(ws$share_p05[ws$model == "m2"]))              # no run to compute it from
+  expect_equal(cmp$paired_runs, 1:4)                              # runs are still compared on BICc
+  p <- plot_treatment_pvalues(cmp)
+  expect_equal(nrow(p$data), 3)
+  expect_match(p$labels$caption, "5 model run\\(s\\) with an inestimable standard error")
+})
+
 test_that("compare_models only uses runs that succeeded in every model", {
   igs <- list(a = fake_candidate(c(100, 100, 100, 100)),
               b = fake_candidate(c(101, 101, 101), runs = c(1, 2, 4)))

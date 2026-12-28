@@ -46,12 +46,13 @@ plot_condition_numbers <- function(cmp) {
 #'
 #' @inheritParams plot_model_comparison
 #' @param log10_x Log10 x axis for parameters whose estimates are all positive
-#'   (never for treatment effects, which can be negative).
+#'   (never for treatment effects, which can be negative). Linear by default,
+#'   like the narrow IGS's BICc vs estimate plot.
 #' @param max_delta_bicc Leave out runs more than this above their model's
 #'   best (e.g. failed fits that squash the axis); `NULL` keeps all.
 #' @return A patchwork of ggplots, one per parameter, with one legend.
 #' @export
-plot_bicc_vs_estimate_models <- function(cmp, log10_x = TRUE, max_delta_bicc = NULL) {
+plot_bicc_vs_estimate_models <- function(cmp, log10_x = FALSE, max_delta_bicc = NULL) {
   d <- cmp$estimates
   if (is.null(d) || !nrow(d)) stop("cmp has no estimates; it was made by an older compare_models()", call. = FALSE)
   models <- levels(cmp$per_run$model) %||% unique(as.character(d$model))
@@ -113,17 +114,24 @@ run_violins <- function(d, y, cmp) {
 
 #' Adjusted Wald p-values of treatment effects across runs
 #'
+#' Runs where an effect's standard error was inestimable have no p-value; they
+#' are left out and counted in the caption.
+#'
 #' @inheritParams plot_model_comparison
 #' @return A ggplot, or `NULL` when no Wald tests were recorded.
 #' @export
 plot_treatment_pvalues <- function(cmp) {
   if (is.null(cmp$wald) || !nrow(cmp$wald)) return(NULL)
-  ggplot_report(cmp$wald, aes(model, log10(p_adjusted))) +
+  d <- cmp$wald[!is.na(cmp$wald$p_adjusted), ]
+  n_na <- sum(is.na(cmp$wald$p_adjusted))
+  ggplot_report(d, aes(model, log10(p_adjusted))) +
     ggbeeswarm::geom_beeswarm(color = "darkgray") +
     geom_hline(aes(yintercept = log10(0.05), linetype = "p = 0.05")) +
     geom_hline(aes(yintercept = log10(0.01), linetype = "p = 0.01")) +
     facet_wrap(~parameter) +
-    labs(x = "Model", y = "log10 adjusted p-value", linetype = NULL)
+    labs(x = "Model", y = "log10 adjusted p-value", linetype = NULL,
+         caption = if (n_na) paste0(n_na, " model run(s) with an inestimable standard error for the effect left out ",
+                                    "(counted in wald_summary.csv as n_inestimable_se)") else NULL)
 }
 
 #' The step 4 comparison figures

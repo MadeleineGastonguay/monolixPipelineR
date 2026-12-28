@@ -271,7 +271,9 @@ render_comparison_page <- function(config) {
     if (length(models) > 1) page_table("Pairwise", cmp$pairwise, caption = paste0(
       "runs_better_by_delta: compared runs where `model`'s BICc is more than ", cmp$delta, " lower than `other`'s.")),
     if (!is.null(cmp$wald_summary)) page_table("Wald tests of the covariate effects", round_table(cmp$wald_summary), caption =
-      "share_p05, share_p01: share of runs where the effect's adjusted p-value is below 0.05 or 0.01; median_p_adjusted: over runs."))
+      paste("n_inestimable_se: runs where the effect's standard error was inestimable (no Wald test);",
+            "share_p05, share_p01: share of the other runs where the effect's adjusted p-value is below 0.05 or 0.01;",
+            "median_p_adjusted: median over those runs.")))
   blocks <- list(page_block("Comparison", summary_items),
                  page_block("Comparison plots", unname(comparison_figures(cmp))))
   for (m in models) {

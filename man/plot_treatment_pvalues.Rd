@@ -13,5 +13,6 @@ plot_treatment_pvalues(cmp)
 A ggplot, or \code{NULL} when no Wald tests were recorded.
 }
 \description{
-Adjusted Wald p-values of treatment effects across runs
+Runs where an effect's standard error was inestimable have no p-value; they
+are left out and counted in the caption.
 }

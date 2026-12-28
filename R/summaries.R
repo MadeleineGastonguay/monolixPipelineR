@@ -122,7 +122,9 @@ identifiability_summary <- function(igs, p_threshold = 0.95, method = "spearman"
 #'   * `per_run`: BICc of every model in every paired run;
 #'   * `omegas`: random-effect SDs in each model's best run;
 #'   * `wald`, `wald_summary`: adjusted Wald p-values of treatment effects, and
-#'     per model and effect the share of runs significant at 0.05 and 0.01;
+#'     per model and effect the number of runs where the effect's standard error
+#'     was inestimable (`n_inestimable_se`) and, over the other runs, the share
+#'     significant at 0.05 and 0.01 and the median adjusted p-value;
 #'   * `estimates`: every estimate of every model in every paired run, with
 #'     `delta_bicc` (BICc minus that model's lowest BICc) and `model_best`
 #'     (that model's best run);
@@ -130,6 +132,7 @@ identifiability_summary <- function(igs, p_threshold = 0.95, method = "spearman"
 #'     run (`NULL` if none were recorded).
 #' @export
 compare_models <- function(igs_list, delta = 2, fdr_method = "fdr") {
+  na_or <- function(x) if (is.nan(x)) NA_real_ else x   # every run inestimable
   if (is.null(names(igs_list)) || any(!nzchar(names(igs_list)))) stop("igs_list must be a named list", call. = FALSE)
   models <- names(igs_list)
   te <- do.call(rbind, lapply(models, function(m) {
@@ -195,8 +198,12 @@ compare_models <- function(igs_list, delta = 2, fdr_method = "fdr") {
     wald <- wald[wald$run %in% paired, ]
     wald$p_adjusted <- stats::p.adjust(wald$p_value, method = fdr_method)
     wald_summary <- wald %>% group_by(model, parameter) %>%
-      summarise(n_runs = n(), share_p05 = mean(p_adjusted < 0.05), share_p01 = mean(p_adjusted < 0.01),
-                median_p_adjusted = stats::median(p_adjusted), .groups = "drop")
+      # a run with no standard error for the effect (no p-value) is counted in n_inestimable_se;
+      # the shares and the median are over the runs where it was estimable
+      summarise(n_runs = n(), n_inestimable_se = sum(is.na(p_adjusted)),
+                share_p05 = na_or(mean(p_adjusted < 0.05, na.rm = TRUE)),
+                share_p01 = na_or(mean(p_adjusted < 0.01, na.rm = TRUE)),
+                median_p_adjusted = na_or(stats::median(p_adjusted, na.rm = TRUE)), .groups = "drop")
   }
 
   # estimates relative to each model's own best run, so models with different BICc share an axis

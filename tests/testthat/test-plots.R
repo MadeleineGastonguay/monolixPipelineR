@@ -68,6 +68,9 @@ test_that("BICc-vs-estimate overlays every model; condition numbers get violins"
   last <- p[[length(p)]]
   expect_equal(sort(unique(as.character(last$data$model))), "m1")      # only m1 has the effect
   expect_false(any(vapply(last$scales$scales, function(s) "log10" %in% s$trans$name %||% "", logical(1))))
+  x_trans <- function(g) g$scales$get_scales("x")$trans$name
+  expect_equal(x_trans(p[[1]]), "identity")                              # linear by default, like the narrow IGS
+  expect_equal(x_trans(plot_bicc_vs_estimate_models(cmp, log10_x = TRUE)[[1]]), "log-10")
   b <- ggplot2::ggplot_build(p[[1]])
   expect_equal(sort(unique(b$data[[1]]$y)), sort(unique(c(0, 2, 5, 1, 0, 1, 9, 5))))
   expect_equal(nrow(b$data[[2]]), 2)                                     # one best-run triangle per model
