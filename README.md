@@ -350,6 +350,32 @@ render_comparison_page(config)      # step 4's page
 
 Each rewrites the step's whole HTML page from the saved results.
 
+### Rewriting the figure files
+
+``` r
+save_parameter_plots(config, 1)   # step 1's narrow/parameter_plots.pdf
+save_parameter_plots(config, 2)   # step 2's diagnostics/parameter_plots.pdf
+```
+
+The other PDFs and CSVs take a step's results and a folder:
+
+``` r
+step1 <- readRDS(file.path(paths$step1, "results.rds"))
+p <- config$step1_igs$narrow$p_threshold
+save_igs_diagnostics(step1$wide, file.path(paths$step1, "wide"), p_threshold = p, sets_ranges = TRUE)
+save_igs_diagnostics(step1$narrow, file.path(paths$step1, "narrow"), p_threshold = p)
+step2 <- readRDS(file.path(paths$step2, "results.rds"))
+save_igs_diagnostics(step2, file.path(paths$step2, "diagnostics"), p_threshold = p)
+step4 <- readRDS(file.path(paths$step4, "results.rds"))
+save_comparison_plots(step4$comparison, paths$step4)
+```
+
+`save_igs_diagnostics()` writes one PDF per figure of `igs_figures()` (such as
+`bicc_vs_estimates.pdf`) plus `estimates.csv`, `identifiability_summary.csv` and
+`condition_number.csv`. Pass `remove_bicc_outliers` and `remove_estimate_outliers`
+if your config's `step1_igs.plots` sets them. `save_comparison_plots()` writes
+step 4's four PDFs. Both overwrite the files already there.
+
 ### Redrawing and changing a figure
 
 `igs_figures()` gives every figure of an IGS, by name: `bicc_vs_estimates`,

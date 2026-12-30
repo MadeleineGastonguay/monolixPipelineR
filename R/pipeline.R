@@ -136,17 +136,6 @@ diagnostics <- function(config, igs, dir, sets_ranges = FALSE, pages = NULL) {
                        pages = pages)
 }
 
-# One page per parameter: step 1's narrow IGS against its wide IGS, or step 2's IGS against step 1's
-# narrow IGS (nothing fixed)
-step_parameter_figures <- function(config, step, igs, previous) {
-  pl <- config$step1_igs$plots
-  labels <- if (step == 1) c("narrow IGS", "wide IGS") else c("step 2 IGS", "step 1 narrow IGS")
-  parameter_figures(igs, previous, p_threshold = config$step1_igs$narrow$p_threshold %||% 0.95,
-                    label = labels[1], previous_label = labels[2], previous_log10 = step == 1,
-                    remove_bicc_outliers = isTRUE(pl$remove_bicc_outliers),
-                    remove_estimate_outliers = isTRUE(pl$remove_estimate_outliers))
-}
-
 #' Step 1: two-phase initial guess sampling
 #'
 #' Base model (no covariates, nothing fixed). A wide IGS over

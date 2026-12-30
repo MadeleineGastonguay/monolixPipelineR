@@ -35,6 +35,50 @@ read_step_results <- function(dir, step) {
   readRDS(rds)
 }
 
+# One page per parameter: step 1's narrow IGS against its wide IGS, or step 2's IGS against step 1's
+# narrow IGS (nothing fixed)
+step_parameter_figures <- function(config, step, igs, previous) {
+  pl <- config$step1_igs$plots
+  labels <- if (step == 1) c("narrow IGS", "wide IGS") else c("step 2 IGS", "step 1 narrow IGS")
+  parameter_figures(igs, previous, p_threshold = config$step1_igs$narrow$p_threshold %||% 0.95,
+                    label = labels[1], previous_label = labels[2], previous_log10 = step == 1,
+                    remove_bicc_outliers = isTRUE(pl$remove_bicc_outliers),
+                    remove_estimate_outliers = isTRUE(pl$remove_estimate_outliers))
+}
+
+#' Write a step's one-page-per-parameter plots from its saved results
+#'
+#' Redraws `parameter_plots.pdf` for step 1 (the narrow IGS, with the wide IGS
+#' in each page's top-left panel) or step 2 (its IGS, with step 1's narrow IGS
+#' in the top-left panel) from the step's `results.rds`, without Monolix, and
+#' writes it where the pipeline does: `<step 1 folder>/narrow/` or
+#' `<step 2 folder>/diagnostics/`. One page per estimated parameter (see
+#' [parameter_plots()]). Settings (`p_threshold`, outlier removal) come from
+#' `step1_igs` in the config, as in the pipeline.
+#'
+#' @inheritParams render_igs_figures
+#' @param step 1 or 2.
+#' @return Invisibly, the path of the PDF.
+#' @export
+save_parameter_plots <- function(config, step = 1) {
+  if (!step %in% 1:2) stop("step must be 1 or 2", call. = FALSE)
+  paths <- pipeline_paths(config)
+  step1 <- read_step_results(paths$step1, 1)
+  if (step == 1) {
+    igs <- step1$narrow
+    previous <- step1$wide
+    out_dir <- file.path(paths$step1, "narrow")
+  } else {
+    igs <- read_step_results(paths$step2, 2)
+    previous <- step1$narrow
+    out_dir <- file.path(paths$step2, "diagnostics")
+  }
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  file <- save_pages(step_parameter_figures(config, step, igs, previous), file.path(out_dir, "parameter_plots.pdf"))
+  message("Wrote ", file)
+  invisible(file)
+}
+
 #' One HTML page with every IGS figure of a step
 #'
 #' Redraws the figures of [igs_figures()] from a step's saved results (no

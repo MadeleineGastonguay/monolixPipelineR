@@ -200,3 +200,25 @@ test_that("parameter pages: one per estimated parameter, each panel titled with 
   save_igs_diagnostics(fake_igs_full(12), dir2)   # no pages, no PDF
   expect_false(file.exists(file.path(dir2, "parameter_plots.pdf")))
 })
+
+test_that("save_parameter_plots writes step 1's and step 2's parameter pages from saved results", {
+  igs <- fake_igs_full(8)
+  root <- withr_tempdir()
+  cfg <- list(analysis = list(name = "test", out_folder = root), step1_igs = list(narrow = list(p_threshold = 0.95)))
+  paths <- pipeline_paths(cfg)
+  dir.create(paths$step1, recursive = TRUE)
+  saveRDS(list(wide = igs, narrow = igs), file.path(paths$step1, "results.rds"))
+  expect_error(save_parameter_plots(cfg, 2), "No saved results for step 2")
+  expect_error(save_parameter_plots(cfg, 3), "step must be 1 or 2")
+  n_pages <- function(f) {  # "/Type /Page " entries in the PDF (not "/Type /Pages")
+    txt <- readLines(f, warn = FALSE, skipNul = TRUE)
+    sum(grepl("/Type /Page ", txt, fixed = TRUE, useBytes = TRUE))
+  }
+  f1 <- suppressMessages(save_parameter_plots(cfg, 1))
+  expect_equal(f1, file.path(paths$step1, "narrow", "parameter_plots.pdf"))
+  expect_equal(n_pages(f1), length(parameter_figures(igs)))
+  dir.create(paths$step2, recursive = TRUE)
+  saveRDS(igs, file.path(paths$step2, "results.rds"))
+  expect_message(f2 <- save_parameter_plots(cfg, 2), "Wrote .*diagnostics/parameter_plots.pdf")
+  expect_equal(n_pages(f2), length(parameter_figures(igs)))
+})

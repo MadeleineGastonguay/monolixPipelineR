@@ -44,7 +44,7 @@ structural model. README.md is the user guide.
 - `inst/rmarkdown/templates/results_page/` and `R/pages.R`: one HTML page per step, from saved
   results (blocks of figures, tables and notes): `render_igs_figures()` (steps 1 and 2, every figure
   of `igs_figures()`), `render_model_building_page()` (step 3: the search, then the candidate fits)
-  and `render_comparison_page()` (step 4). The pipeline writes each at the end of its step; the
+  and `render_comparison_page()` (step 4). `save_parameter_plots()` rewrites a step's `parameter_plots.pdf` (steps 1 and 2) from saved results. The pipeline writes each at the end of its step; the
   PDFs and CSVs are the same figures and tables.
 - `inst/rmarkdown/templates/monolix_report/`: HTML report template, rendered by `generate_report()`
   in an environment whose parent is the package namespace (it uses package helpers directly).
